@@ -576,21 +576,24 @@
     "monitorWidgets": []
   },
   "aiChat": {
-    "activeProvider": "ollama",
+    "activeProvider": "llama",
     "maxHistoryLength": 100,
     "ollama": {
+      "enabled": false,
       "baseUrl": "http://localhost:11434",
       "model": "",
       "temperature": 0.7,
       "systemPrompt": "You are a helpful assistant integrated into a Linux desktop shell. Be concise and helpful."
     },
     "lmstudio": {
+      "enabled": false,
       "baseUrl": "http://localhost:1234/v1/chat/completions",
       "model": "",
       "temperature": 0.7,
       "systemPrompt": "You are a helpful assistant integrated into a Linux desktop shell. Be concise and helpful."
     },
     "llama": {
+      "enabled": true,
       "baseUrl": "http://localhost:8080",
       "model": "",
       "temperature": 0.7,

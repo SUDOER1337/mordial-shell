@@ -54,10 +54,12 @@ Rectangle {
     }
   }
 
-  // Fallback - show a message if main instance fails to load
+  // Fallback - shown when the chat controller fails to load. Settings stay
+  // reachable from here: a broken controller must not lock the user out of the
+  // UI that could fix it.
   Item {
     anchors.fill: parent
-    visible: !mainInstance
+    visible: !mainInstance && !root.settingsMode
 
     ColumnLayout {
       anchors.centerIn: parent
@@ -81,12 +83,18 @@ Rectangle {
 
       NText {
         Layout.alignment: Qt.AlignHCenter
-        text: "AI Chat is unavailable."
+        text: "The chat controller could not be loaded. Provider settings are still available."
         color: Color.mOnSurfaceVariant
         pointSize: Style.fontSizeS
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         Layout.maximumWidth: parent ? parent.width * 0.8 : 300
+      }
+
+      NButton {
+        Layout.alignment: Qt.AlignHCenter
+        text: "Open AI Chat Settings"
+        onClicked: root.settingsMode = true
       }
     }
   }
@@ -96,12 +104,15 @@ Rectangle {
     id: aiChatLoader
     anchors.fill: parent
     anchors.margins: Style.marginM
-    active: mainInstance !== null
+    // The settings view works without a controller (it just cannot list live
+    // models), so it must load even when the chat view cannot.
+    active: root.settingsMode || mainInstance !== null
     source: root.settingsMode ? "AIChat/AIChatSettingsView.qml" : "AIChat/AIChatView.qml"
 
     onLoaded: {
-      // Only the chat view carries a mainInstance; the settings view has none.
-      if (!root.settingsMode && item) {
+      // The chat view and the settings view both need the controller: the
+      // settings UI reads model lists from its provider slots.
+      if (item) {
         item.mainInstance = mainInstance;
       }
     }

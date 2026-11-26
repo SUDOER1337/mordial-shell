@@ -29,6 +29,7 @@ import Quickshell
 import qs.Commons
 import qs.Modules.Panels.Settings.Tabs
 import qs.Modules.Panels.Settings.Tabs.About
+import qs.Modules.Panels.Dashboard.Pages.AIChat
 import qs.Modules.Panels.Settings.Tabs.Audio
 import qs.Modules.Panels.Settings.Tabs.Bar
 import qs.Modules.Panels.Settings.Tabs.ColorScheme
@@ -480,6 +481,10 @@ Item {
     GeneralTab {}
   }
   Component {
+    id: aiChatTab
+    AIChatSettings {}
+  }
+  Component {
     id: launcherTab
     LauncherTab {}
   }
@@ -567,6 +572,12 @@ Item {
             "label": "common.general",
             "icon": "settings-general",
             "source": generalTab
+          },
+          {
+            "id": SettingsPanel.Tab.AIChat,
+            "label": "panels.ai-chat.title",
+            "icon": "sparkles",
+            "source": aiChatTab
           },
           {
             "id": SettingsPanel.Tab.UserInterface,

@@ -716,6 +716,7 @@ Singleton {
                                  "panels.about.up-to-date": "You're up to date!",
                                  "panels.about.update-available": "Update available",
                                  "panels.about.view-commit": "View commit on GitHub",
+                                 "panels.ai-chat.title": "AI Chat",
                                  "panels.audio.devices-desc": "Configure available audio input and output devices.",
                                  "panels.audio.devices-input-device-description": "Select the desired audio input device.",
                                  "panels.audio.devices-input-device-label": "Input device",

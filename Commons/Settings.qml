@@ -48,7 +48,7 @@ Singleton {
   - Default cache directory: ~/.cache/mordial
   */
   readonly property alias data: adapter  // Used to access via Settings.data.xxx.yyy
-  readonly property int settingsVersion: 62
+  readonly property int settingsVersion: 63
   property bool isDebug: Quickshell.env("MORDIAL_DEBUG") === "1"
   readonly property string shellName: "mordial"
   readonly property string configDir: ensureTrailingSlash(Quickshell.env("MORDIAL_CONFIG_DIR") || (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/" + shellName + "/")
@@ -848,22 +848,28 @@ Singleton {
     }
 
     // AI chat
+    // `enabled` gates whether a provider is instantiated at all: a disabled
+    // provider has no model-list poller and no chat process. Fresh installs
+    // start with llama.cpp only (see migrateRawSettings for upgrades).
     property JsonObject aiChat: JsonObject {
-      property string activeProvider: "ollama"
+      property string activeProvider: "llama"
       property int maxHistoryLength: 100
       property JsonObject ollama: JsonObject {
+        property bool enabled: false
         property string baseUrl: "http://localhost:11434"
         property string model: ""
         property real temperature: 0.7
         property string systemPrompt: "You are a helpful assistant integrated into a Linux desktop shell. Be concise and helpful."
       }
       property JsonObject lmstudio: JsonObject {
+        property bool enabled: false
         property string baseUrl: "http://localhost:1234/v1/chat/completions"
         property string model: ""
         property real temperature: 0.7
         property string systemPrompt: "You are a helpful assistant integrated into a Linux desktop shell. Be concise and helpful."
       }
       property JsonObject llama: JsonObject {
+        property bool enabled: true
         property string baseUrl: "http://localhost:8080"
         property string model: ""
         property real temperature: 0.7
@@ -1293,6 +1299,44 @@ Singleton {
     // v62: aiChat.llama section added for llama.cpp (llama-server). This is a
     // new section only, so no key rename is required — the typed adapter fills
     // missing keys from its declared defaults on load.
+
+    // v63: per-provider `enabled` flags for AI Chat. Fresh installs use the
+    // typed defaults (llama.cpp only). A legacy settings file has no flags at
+    // all, so every provider the owner actually configured is enabled once and
+    // written back; from then on the user's explicit choice is respected (a
+    // user may legitimately disable every provider).
+    if (raw.aiChat && typeof raw.aiChat === "object") {
+      const providerKeys = ["ollama", "lmstudio", "llama"];
+      const defaultUrls = {
+        "ollama": "http://localhost:11434",
+        "lmstudio": "http://localhost:1234/v1/chat/completions",
+        "llama": "http://localhost:8080"
+      };
+      const hasExplicitFlags = providerKeys.some(key => raw.aiChat[key] && typeof raw.aiChat[key] === "object" && raw.aiChat[key].enabled !== undefined);
+
+      if (!hasExplicitFlags) {
+        for (const key of providerKeys) {
+          const section = raw.aiChat[key];
+          if (!section || typeof section !== "object") {
+            adapter.aiChat[key].enabled = false;
+            continue;
+          }
+          // A section that exists but was never used only holds the generated
+          // defaults: no model, default URL. Those must not start polling.
+          const hasModel = typeof section.model === "string" && section.model.trim() !== "";
+          const hasCustomUrl = typeof section.baseUrl === "string" && section.baseUrl.trim() !== "" && section.baseUrl.trim() !== defaultUrls[key];
+          adapter.aiChat[key].enabled = hasModel || hasCustomUrl;
+        }
+
+        // A legacy file that never configured a provider gets the new
+        // llama.cpp default, so an upgrade still leaves a usable chat.
+        const enabledKeys = providerKeys.filter(key => adapter.aiChat[key].enabled);
+        if (enabledKeys.length === 0) {
+          adapter.aiChat.llama.enabled = true;
+          Logger.i("Settings", "Enabled AI Chat provider 'llama' (no provider was configured)");
+        }
+      }
+    }
   }
 
   // -----------------------------------------------------

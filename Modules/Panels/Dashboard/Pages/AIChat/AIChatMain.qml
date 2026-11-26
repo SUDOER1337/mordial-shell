@@ -1,44 +1,98 @@
+// File: Modules/Panels/Dashboard/Pages/AIChat/AIChatMain.qml
+// =============================================================================
+// AI Chat controller. Owns conversation state, the state cache, web search and
+// provider orchestration. Every *enabled* provider gets a lazily created
+// ProviderSlot (see ProviderSlot.qml); disabled providers are never
+// instantiated, so nothing polls their server.
+//
+// Functions:
+//   sendMessage(text)              - Send a user message (with optional web search)
+//   editMessage(id, content)       - Truncate history and regenerate from an edit
+//   regenerateLastResponse()       - Re-run the last assistant turn
+//   stopGeneration()               - Abort streaming and keep the partial reply
+//   clearMessages()                - Reset the conversation
+//   changeModel(model)             - Persist the active provider's model
+//   buildConversationHistory()     - Messages in API turn format
+//
+// Provider orchestration:
+//   getSlot(key)                   - Live slot for an enabled provider
+//   registerSlot() / unregisterSlot() - Keep the slot map in sync
+//   refreshActiveModels()          - Manual refresh of the active provider
+//   refreshProviderModels(key)     - Manual refresh from the settings UI
+//   ensureActiveProvider()         - Persist a fallback when the active one is off
+//
+// State cache:
+//   ensureCacheDir()               - Create the cache directory
+//   loadStateFromCache()           - Restore conversation from disk
+//   saveState() / performSaveState() - Debounced persistence
+//
+// Web search:
+//   startRephrase(text)            - Turn a follow-up into a standalone query
+//   startWebSearch(query)          - Run the configured search engine
+//
+// Internals:
+//   providerSection(key)           - Settings section for a provider
+//   providerBaseUrl/Model/Temperature/SystemPrompt(key) - Slot config bindings
+//   handleSlotChunk/Finished/Failed() - Slot signal routing
+//   abortAllSlots()                - Cancel every live slot
+//   finishInterruptedStream()      - Keep partial output when a slot disappears
+//   cleanupProcesses()             - Shutdown hook
+// =============================================================================
+
+import QtQml
+
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import "ProviderLogic.js" as ProviderLogic
 import qs.Commons
+import qs.Modules.Panels.Dashboard.Pages.AIChat
 import qs.Services.UI
 
 Item {
   id: root
 
-  property string _responseBuffer: ""
-
-  // AI Chat state
+  // === Chat state ===
   property var messages: []
   property bool isGenerating: false
   property string currentResponse: ""
   property string errorMessage: ""
   property bool isManuallyStopped: false
+  property string streamingProvider: ""
 
-  // Active provider
-  readonly property string activeProvider: Settings.data.aiChat?.activeProvider || "ollama"
+  // === Provider selection ===
+  // The stored provider is what the user picked; the effective provider skips
+  // disabled entries without rewriting the user's choice on every reload.
+  readonly property string storedProvider: Settings.data.aiChat?.activeProvider || ProviderLogic.DEFAULT_PROVIDER
+  readonly property var enabledProviderKeys: ProviderLogic.PROVIDER_ORDER.filter(function (key) {
+    return Settings.data.aiChat?.[key]?.enabled !== false;
+  })
+  readonly property string activeProvider: {
+    if (enabledProviderKeys.indexOf(storedProvider) !== -1) {
+      return storedProvider;
+    }
+    return enabledProviderKeys.length > 0 ? enabledProviderKeys[0] : "";
+  }
+  readonly property bool hasEnabledProvider: enabledProviderKeys.length > 0
 
-  // Ollama model list
-  property var availableOllamaModels: []
-  property bool isLoadingOllamaModels: false
-  property string ollamaModelLoadError: ""
-  property bool isStartingOllama: false
-  property bool ollamaModelLoadAutoStartAttempted: false
-  property int ollamaRetryDelayMs: 2000
+  // Slots are created by the Instantiator below. `slotsRevision` invalidates
+  // bindings that read `slotMap` (function calls are not tracked on their own).
+  property var slotMap: ({})
+  property int slotsRevision: 0
+  readonly property var activeSlot: {
+    var _revision = slotsRevision;
+    return slotMap[activeProvider] || null;
+  }
 
-  // LM Studio model list
-  property var availableLmStudioModels: []
-  property bool isLoadingLmStudioModels: false
-  property string lmStudioModelLoadError: ""
+  // === Active provider data (read by AIChatView) ===
+  readonly property var availableModels: activeSlot ? (activeSlot.availableModels || []) : []
+  readonly property string model: activeSlot ? activeSlot.model : ""
+  readonly property bool isLoadingModels: activeSlot ? activeSlot.isLoadingModels : false
+  readonly property string modelLoadError: activeSlot ? activeSlot.modelLoadError : ""
+  readonly property string providerLabel: ProviderLogic.providerLabel(activeProvider)
+  readonly property string providerBadgeColor: ProviderLogic.providerBadgeColor(activeProvider)
 
-  // llama.cpp (llama-server) model list
-  property var availableLlamaModels: []
-  property bool isLoadingLlamaModels: false
-  property string llamaModelLoadError: ""
-
-  // Cache directory for state
+  // === Cache directory for state ===
   readonly property string cacheDir: typeof Settings !== 'undefined' && Settings.cacheDir ? Settings.cacheDir + "agnoctural-ai-chat/" : ""
   readonly property string stateCachePath: cacheDir + "state.json"
 
@@ -46,30 +100,12 @@ Item {
   property string chatInputText: ""
   property int chatInputCursorPosition: 0
 
-  // Internet Search state
+  // === Internet Search state ===
   property bool isSearchingWeb: false
   property bool isRephrasing: false
   property string pendingSearchQuery: ""
 
-  // Ollama Settings
-  readonly property string ollamaBaseUrl: Settings.data.aiChat?.ollama?.baseUrl || "http://localhost:11434"
-  readonly property string ollamaModel: Settings.data.aiChat?.ollama?.model || ""
-  readonly property real ollamaTemperature: Settings.data.aiChat?.ollama?.temperature || 0.7
-  readonly property string ollamaSystemPrompt: Settings.data.aiChat?.ollama?.systemPrompt || "You are a helpful assistant integrated into a Linux desktop shell. Be concise and helpful."
-
-  // LM Studio Settings
-  readonly property string lmStudioBaseUrl: Settings.data.aiChat?.lmstudio?.baseUrl || "http://localhost:1234/v1/chat/completions"
-  readonly property string lmStudioModel: Settings.data.aiChat?.lmstudio?.model || ""
-  readonly property real lmStudioTemperature: Settings.data.aiChat?.lmstudio?.temperature || 0.7
-  readonly property string lmStudioSystemPrompt: Settings.data.aiChat?.lmstudio?.systemPrompt || "You are a helpful assistant integrated into a Linux desktop shell. Be concise and helpful."
-
-  // llama.cpp (llama-server) Settings
-  readonly property string llamaBaseUrl: Settings.data.aiChat?.llama?.baseUrl || "http://localhost:8080"
-  readonly property string llamaModel: Settings.data.aiChat?.llama?.model || ""
-  readonly property real llamaTemperature: Settings.data.aiChat?.llama?.temperature || 0.7
-  readonly property string llamaSystemPrompt: Settings.data.aiChat?.llama?.systemPrompt || "You are a helpful assistant integrated into a Linux desktop shell. Be concise and helpful."
-
-  // Internet Search Settings
+  // === Internet Search settings ===
   readonly property bool internetSearchEnabled: Settings.data.aiChat?.internetSearch?.enabled || false
   readonly property string internetSearchProvider: Settings.data.aiChat?.internetSearch?.provider || "duckduckgo"
   readonly property int internetSearchMaxResults: Settings.data.aiChat?.internetSearch?.maxResults || 5
@@ -77,65 +113,193 @@ Item {
   readonly property bool internetSearchSearxngJsonMode: Settings.data.aiChat?.internetSearch?.searxngJsonMode !== false
   readonly property bool internetSearchFollowUpRephrase: Settings.data.aiChat?.internetSearch?.followUpRephrase || false
 
-  // Computed properties for active provider
-  readonly property var availableModels: activeProvider === "ollama" ? availableOllamaModels : (activeProvider === "lmstudio" ? availableLmStudioModels : availableLlamaModels)
-  readonly property string model: activeProvider === "ollama" ? ollamaModel : (activeProvider === "lmstudio" ? lmStudioModel : llamaModel)
-  readonly property bool isLoadingModels: activeProvider === "ollama" ? isLoadingOllamaModels : (activeProvider === "lmstudio" ? isLoadingLmStudioModels : isLoadingLlamaModels)
-  readonly property string modelLoadError: activeProvider === "ollama" ? ollamaModelLoadError : (activeProvider === "lmstudio" ? lmStudioModelLoadError : llamaModelLoadError)
-
   Component.onCompleted: {
     Logger.i("AIChat", "AI Chat main instance initialized");
     ensureCacheDir();
-    loadAllModels();
+    var slot = root.activeSlot;
+    if (slot) {
+      slot.ensureModels();
+    }
   }
 
   Component.onDestruction: {
-    cleanupProcesses();
+    root.cleanupProcesses();
   }
 
-  function cleanupProcesses() {
-    if (ollamaModelListProcess.running)
-      ollamaModelListProcess.running = false;
-    if (lmStudioModelListProcess.running)
-      lmStudioModelListProcess.running = false;
-    if (llamaModelListProcess.running)
-      llamaModelListProcess.running = false;
-    if (ollamaProcess.running)
-      ollamaProcess.running = false;
-    if (lmStudioProcess.running)
-      lmStudioProcess.running = false;
-    if (llamaProcess.running)
-      llamaProcess.running = false;
-    if (rephraseProcess.running)
-      rephraseProcess.running = false;
-    if (webSearchProcess.running)
-      webSearchProcess.running = false;
-  }
-
-  // Function to change model from UI
-  function changeModel(newModel) {
-    if (!Settings.data.aiChat)
-      Settings.data.aiChat = {};
-
-    if (activeProvider === "ollama") {
-      if (!Settings.data.aiChat.ollama)
-        Settings.data.aiChat.ollama = {};
-      Settings.data.aiChat.ollama.model = newModel;
-    } else if (activeProvider === "lmstudio") {
-      if (!Settings.data.aiChat.lmstudio)
-        Settings.data.aiChat.lmstudio = {};
-      Settings.data.aiChat.lmstudio.model = newModel;
-    } else if (activeProvider === "llama") {
-      if (!Settings.data.aiChat.llama)
-        Settings.data.aiChat.llama = {};
-      Settings.data.aiChat.llama.model = newModel;
+  onEnabledProviderKeysChanged: {
+    if (root.isGenerating) {
+      root.stopGeneration();
     }
-    Settings.saveImmediate();
+    root.ensureActiveProvider();
+  }
 
+  onActiveProviderChanged: {
+    if (root.isGenerating) {
+      root.stopGeneration();
+    }
+    var slot = root.activeSlot;
+    if (slot) {
+      slot.ensureModels();
+    }
+  }
+
+  // =====================
+  // Provider Slots
+  // =====================
+
+  // One slot per enabled provider. Disabling a provider destroys its slot,
+  // which aborts any in-flight request and stops all its timers.
+  Instantiator {
+    id: providerSlots
+    model: root.enabledProviderKeys
+
+    delegate: ProviderSlot {
+      required property var modelData
+
+      providerKey: modelData
+      isActive: modelData === root.activeProvider
+      baseUrl: root.providerBaseUrl(modelData)
+      model: root.providerModel(modelData)
+      temperature: root.providerTemperature(modelData)
+      systemPrompt: root.providerSystemPrompt(modelData)
+
+      onChunk: function (text) {
+        root.handleSlotChunk(providerKey, text);
+      }
+      onFinished: function (fullText) {
+        root.handleSlotFinished(providerKey, fullText);
+      }
+      onFailed: function (message) {
+        root.handleSlotFailed(providerKey, message);
+      }
+    }
+
+    onObjectAdded: function (index, object) {
+      root.registerSlot(object);
+    }
+
+    onObjectRemoved: function (index, object) {
+      root.unregisterSlot(object);
+    }
+  }
+
+  /** Register a newly created slot. */
+  function registerSlot(slot) {
+    if (!slot || !slot.providerKey) {
+      return;
+    }
+    root.slotMap[slot.providerKey] = slot;
+    root.slotsRevision += 1;
+  }
+
+  /** Drop a destroyed slot, keeping a partial reply if the stream was cut. */
+  function unregisterSlot(slot) {
+    if (!slot) {
+      return;
+    }
+    // The delegate may already be torn down, so resolve its key by identity
+    // instead of trusting the object's own properties.
+    var key = "";
+    for (var candidate in root.slotMap) {
+      if (root.slotMap[candidate] === slot) {
+        key = candidate;
+        break;
+      }
+    }
+    if (key === "") {
+      return;
+    }
+    if (root.isGenerating && root.streamingProvider === key) {
+      root.finishInterruptedStream();
+    }
+    delete root.slotMap[key];
+    root.slotsRevision += 1;
+  }
+
+  /** Live slot for an enabled provider, or null when it is disabled. */
+  function getSlot(key) {
+    return root.slotMap[key] || null;
+  }
+
+  /** Refresh the active provider's model list. */
+  function refreshActiveModels() {
+    var slot = root.activeSlot;
+    if (slot) {
+      slot.refreshModels();
+    }
+  }
+
+  /** Refresh one provider's model list (used by the settings UI). */
+  function refreshProviderModels(key) {
+    var slot = root.getSlot(key);
+    if (slot) {
+      slot.refreshModels();
+    }
+  }
+
+  /** Persist the first enabled provider when the stored one is disabled. */
+  function ensureActiveProvider() {
+    if (root.enabledProviderKeys.length === 0) {
+      return;
+    }
+    if (root.enabledProviderKeys.indexOf(root.storedProvider) !== -1) {
+      return;
+    }
+    Settings.data.aiChat.activeProvider = root.enabledProviderKeys[0];
+    Settings.saveImmediate();
+    Logger.i("AIChat", "Active provider fell back to: " + root.enabledProviderKeys[0]);
+  }
+
+  // === Provider config readers (also used by slot bindings) ===
+
+  /** Settings section for a provider, or null when the key is unknown. */
+  function providerSection(key) {
+    return Settings.data.aiChat ? Settings.data.aiChat[key] : null;
+  }
+
+  /** Configured base URL with a registry fallback. */
+  function providerBaseUrl(key) {
+    var section = root.providerSection(key);
+    var value = section && section.baseUrl ? section.baseUrl.trim() : "";
+    return value !== "" ? value : ProviderLogic.defaultBaseUrl(key);
+  }
+
+  /** Configured model id. */
+  function providerModel(key) {
+    var section = root.providerSection(key);
+    return section && section.model ? section.model : "";
+  }
+
+  /** Configured temperature. */
+  function providerTemperature(key) {
+    var section = root.providerSection(key);
+    return section && typeof section.temperature === "number" ? section.temperature : 0.7;
+  }
+
+  /** Configured system prompt with the default fallback. */
+  function providerSystemPrompt(key) {
+    var section = root.providerSection(key);
+    var value = section && section.systemPrompt ? section.systemPrompt.trim() : "";
+    return value !== "" ? value : ProviderLogic.DEFAULT_SYSTEM_PROMPT;
+  }
+
+  // =====================
+  // Chat state helpers
+  // =====================
+
+  /** Change the active provider's model from the chat header. */
+  function changeModel(newModel) {
+    var key = root.activeProvider;
+    var section = root.providerSection(key);
+    if (!section) {
+      return;
+    }
+    section.model = newModel;
+    Settings.saveImmediate();
     Logger.i("AIChat", "Model changed to: " + newModel);
   }
 
-  // Ensure cache directory exists
+  /** Ensure the state cache directory exists. */
   function ensureCacheDir() {
     if (cacheDir) {
       Quickshell.execDetached(["mkdir", "-p", cacheDir]);
@@ -157,7 +321,7 @@ Item {
     }
   }
 
-  // Load state from cache file
+  /** Restore conversation state from the cache file. */
   function loadStateFromCache() {
     var content = stateCacheFile.text();
     var result = ProviderLogic.processLoadedState(content);
@@ -188,11 +352,13 @@ Item {
 
   property bool saveStateQueued: false
 
+  /** Queue a debounced state save. */
   function saveState() {
     saveStateQueued = true;
     saveStateTimer.restart();
   }
 
+  /** Write conversation state to disk. */
   function performSaveState() {
     if (!saveStateQueued || !cacheDir)
       return;
@@ -208,7 +374,7 @@ Item {
     }
   }
 
-  // Add a message to the chat
+  /** Append a message to the conversation. */
   function addMessage(role, content) {
     var newMessage = {
       "id": Date.now().toString(),
@@ -221,329 +387,18 @@ Item {
     return newMessage;
   }
 
-  // Clear chat history
+  /** Reset the conversation. */
   function clearMessages() {
     root.messages = [];
     saveState();
     Logger.i("AIChat", "Chat history cleared");
   }
 
-  // Load models from all providers
-  function loadAllModels() {
-    loadOllamaModels();
-    loadLmStudioModels();
-    loadLlamaModels();
-  }
-
-  // =====================
-  // Ollama Model Loading
-  // =====================
-  function loadOllamaModels() {
-    ollamaModelLoadAutoStartAttempted = false;
-    runOllamaModelLoad();
-  }
-
-  function runOllamaModelLoad() {
-    if (root.isLoadingOllamaModels || ollamaModelListProcess.running)
-      return;
-    root.isLoadingOllamaModels = true;
-    root.ollamaModelLoadError = "";
-
-    var commandData = ProviderLogic.buildOllamaListCommand(ollamaBaseUrl);
-    ollamaModelListProcess.command = commandData.args;
-    ollamaModelListProcess.running = true;
-  }
-
-  function shouldAutoStartOllamaFromStderr(stderrText) {
-    if (!stderrText || stderrText.trim() === "")
-      return false;
-    return stderrText.includes("Connection refused") || stderrText.includes("Failed to connect") || stderrText.includes("timed out") || stderrText.includes("timeout");
-  }
-
-  function shouldAutoStartOllamaFromExitCode(exitCode) {
-    return exitCode === 7 || exitCode === 28;
-  }
-
-  function scheduleOllamaAutoStartRetry(reason) {
-    if (root.ollamaModelLoadAutoStartAttempted)
-      return;
-    root.ollamaModelLoadAutoStartAttempted = true;
-    var started = startOllamaServer(reason);
-    if (started)
-      ollamaRetryTimer.restart();
-  }
-
-  function startOllamaServer(triggerReason) {
-    if (root.isStartingOllama)
-      return false;
-    root.isStartingOllama = true;
-    var reasonText = triggerReason ? " (" + triggerReason + ")" : "";
-    Logger.i("AIChat", "Starting Ollama server" + reasonText);
-    ToastService.showNotice("Starting Ollama server...");
-
-    try {
-      Quickshell.execDetached(["ollama", "serve"]);
-      ollamaStartCooldownTimer.restart();
-      return true;
-    } catch (e) {
-      root.isStartingOllama = false;
-      Logger.e("AIChat", "Failed to start Ollama server: " + e);
-      root.ollamaModelLoadError = "Failed to start Ollama automatically. Please run 'ollama serve' manually.";
-      ToastService.showError(root.ollamaModelLoadError);
-      return false;
-    }
-  }
-
-  Timer {
-    id: ollamaRetryTimer
-    interval: root.ollamaRetryDelayMs
-    repeat: false
-    onTriggered: root.runOllamaModelLoad()
-  }
-
-  Timer {
-    id: ollamaStartCooldownTimer
-    interval: 4000
-    repeat: false
-    onTriggered: root.isStartingOllama = false
-  }
-
-  Process {
-    id: ollamaModelListProcess
-
-    stdout: StdioCollector {
-      onStreamFinished: {
-        root.isLoadingOllamaModels = false;
-        Logger.i("AIChat", "Ollama: Raw response received, length: " + (text ? text.length : 0));
-
-        if (!text || text.trim() === "") {
-          root.ollamaModelLoadError = "No response from Ollama server. Please ensure Ollama is running with 'ollama serve'";
-          root.scheduleOllamaAutoStartRetry("empty_response");
-          return;
-        }
-
-        var result = ProviderLogic.parseOllamaModelList(text);
-        if (result.error) {
-          root.ollamaModelLoadError = result.error;
-          Logger.e("AIChat", "Ollama: Failed to load models: " + result.error);
-        } else {
-          root.availableOllamaModels = result.map(function (model) {
-            return model.name;
-          });
-          root.ollamaModelLoadError = "";
-          Logger.i("AIChat", "Ollama: Loaded " + root.availableOllamaModels.length + " models");
-        }
-      }
-    }
-
-    stderr: StdioCollector {
-      onStreamFinished: {
-        root.isLoadingOllamaModels = false;
-        if (text && text.trim() !== "") {
-          var stderrText = text.trim();
-          if (stderrText.includes("Connection refused")) {
-            root.ollamaModelLoadError = "Connection refused: Ollama server is not running. Please start Ollama with 'ollama serve'";
-          } else if (stderrText.includes("Failed to connect")) {
-            root.ollamaModelLoadError = "Connection failed: Unable to reach Ollama server at " + ollamaBaseUrl;
-          } else if (stderrText.includes("timeout")) {
-            root.ollamaModelLoadError = "Connection timeout: Ollama server not responding.";
-          } else {
-            root.ollamaModelLoadError = "Connection error: " + stderrText;
-          }
-          if (root.shouldAutoStartOllamaFromStderr(stderrText)) {
-            root.scheduleOllamaAutoStartRetry("model_list_connection_error");
-          }
-          Logger.e("AIChat", "Ollama model list stderr: " + text);
-        }
-      }
-    }
-
-    onExited: function (exitCode, exitStatus) {
-      if (exitCode !== 0) {
-        root.isLoadingOllamaModels = false;
-        if (exitCode === 22) {
-          root.ollamaModelLoadError = "HTTP error 404: Invalid Ollama API endpoint.";
-        } else if (exitCode === 7) {
-          root.ollamaModelLoadError = "Connection failed: Unable to connect to Ollama server.";
-        } else if (exitCode === 28) {
-          root.ollamaModelLoadError = "Connection timeout: Ollama server not responding.";
-        } else {
-          root.ollamaModelLoadError = "Ollama server not running (exit code: " + exitCode + ").";
-        }
-        if (root.shouldAutoStartOllamaFromExitCode(exitCode)) {
-          root.scheduleOllamaAutoStartRetry("model_list_exit_" + exitCode);
-        }
-      }
-    }
-  }
-
-  // =====================
-  // LM Studio Model Loading
-  // =====================
-  function loadLmStudioModels() {
-    runLmStudioModelLoad();
-  }
-
-  function runLmStudioModelLoad() {
-    if (root.isLoadingLmStudioModels || lmStudioModelListProcess.running)
-      return;
-    root.isLoadingLmStudioModels = true;
-    root.lmStudioModelLoadError = "";
-
-    var commandData = ProviderLogic.buildLmStudioListCommand(lmStudioBaseUrl);
-    lmStudioModelListProcess.command = commandData.args;
-    lmStudioModelListProcess.running = true;
-  }
-
-  Process {
-    id: lmStudioModelListProcess
-
-    stdout: StdioCollector {
-      onStreamFinished: {
-        root.isLoadingLmStudioModels = false;
-        Logger.i("AIChat", "LM Studio: Raw response received, length: " + (text ? text.length : 0));
-
-        if (!text || text.trim() === "") {
-          root.lmStudioModelLoadError = "No response from LM Studio server. Ensure local server is running.";
-          Logger.e("AIChat", "LM Studio: Empty response");
-          return;
-        }
-
-        var result = ProviderLogic.parseLmStudioModelList(text);
-        if (result.error) {
-          root.lmStudioModelLoadError = result.error;
-          Logger.e("AIChat", "LM Studio: Failed to load models: " + result.error);
-        } else {
-          root.availableLmStudioModels = result.map(function (model) {
-            return model.name;
-          });
-          root.lmStudioModelLoadError = "";
-          Logger.i("AIChat", "LM Studio: Loaded " + root.availableLmStudioModels.length + " models");
-        }
-      }
-    }
-
-    stderr: StdioCollector {
-      onStreamFinished: {
-        root.isLoadingLmStudioModels = false;
-        if (text && text.trim() !== "") {
-          var stderrText = text.trim();
-          if (stderrText.includes("Connection refused")) {
-            root.lmStudioModelLoadError = "Connection refused: LM Studio server is not running.";
-          } else if (stderrText.includes("Failed to connect")) {
-            root.lmStudioModelLoadError = "Connection failed: Unable to reach LM Studio server.";
-          } else if (stderrText.includes("timeout")) {
-            root.lmStudioModelLoadError = "Connection timeout: LM Studio server not responding.";
-          } else {
-            root.lmStudioModelLoadError = "Connection error: " + stderrText;
-          }
-          Logger.e("AIChat", "LM Studio model list stderr: " + text);
-        }
-      }
-    }
-
-    onExited: function (exitCode, exitStatus) {
-      if (exitCode !== 0) {
-        root.isLoadingLmStudioModels = false;
-        if (exitCode === 22) {
-          root.lmStudioModelLoadError = "HTTP error 404: Invalid LM Studio API endpoint.";
-        } else if (exitCode === 7) {
-          root.lmStudioModelLoadError = "Connection failed: Unable to connect to LM Studio server.";
-        } else if (exitCode === 28) {
-          root.lmStudioModelLoadError = "Connection timeout: LM Studio server not responding.";
-        } else {
-          root.lmStudioModelLoadError = "LM Studio server not running (exit code: " + exitCode + ").";
-        }
-      }
-    }
-  }
-
-  // =====================
-  // llama.cpp Model Loading
-  // =====================
-  function loadLlamaModels() {
-    runLlamaModelLoad();
-  }
-
-  function runLlamaModelLoad() {
-    if (root.isLoadingLlamaModels || llamaModelListProcess.running)
-      return;
-    root.isLoadingLlamaModels = true;
-    root.llamaModelLoadError = "";
-
-    var commandData = ProviderLogic.buildLlamaListCommand(llamaBaseUrl);
-    llamaModelListProcess.command = commandData.args;
-    llamaModelListProcess.running = true;
-  }
-
-  Process {
-    id: llamaModelListProcess
-
-    stdout: StdioCollector {
-      onStreamFinished: {
-        root.isLoadingLlamaModels = false;
-        Logger.i("AIChat", "llama-server: Raw response received, length: " + (text ? text.length : 0));
-
-        if (!text || text.trim() === "") {
-          root.llamaModelLoadError = "No response from llama-server. Ensure server is running.";
-          Logger.e("AIChat", "llama-server: Empty response");
-          return;
-        }
-
-        var result = ProviderLogic.parseLlamaModelList(text);
-        if (result.error) {
-          root.llamaModelLoadError = result.error;
-          Logger.e("AIChat", "llama-server: Failed to load models: " + result.error);
-        } else {
-          root.availableLlamaModels = result.map(function (model) {
-            return model.name;
-          });
-          root.llamaModelLoadError = "";
-          Logger.i("AIChat", "llama-server: Loaded " + root.availableLlamaModels.length + " models");
-        }
-      }
-    }
-
-    stderr: StdioCollector {
-      onStreamFinished: {
-        root.isLoadingLlamaModels = false;
-        if (text && text.trim() !== "") {
-          var stderrText = text.trim();
-          if (stderrText.includes("Connection refused")) {
-            root.llamaModelLoadError = "Connection refused: llama-server is not running.";
-          } else if (stderrText.includes("Failed to connect")) {
-            root.llamaModelLoadError = "Connection failed: Unable to reach llama-server.";
-          } else if (stderrText.includes("timeout")) {
-            root.llamaModelLoadError = "Connection timeout: llama-server not responding.";
-          } else {
-            root.llamaModelLoadError = "Connection error: " + stderrText;
-          }
-          Logger.e("AIChat", "llama-server model list stderr: " + text);
-        }
-      }
-    }
-
-    onExited: function (exitCode, exitStatus) {
-      if (exitCode !== 0) {
-        root.isLoadingLlamaModels = false;
-        if (exitCode === 22) {
-          root.llamaModelLoadError = "HTTP error 404: Invalid llama-server API endpoint.";
-        } else if (exitCode === 7) {
-          root.llamaModelLoadError = "Connection failed: Unable to connect to llama-server.";
-        } else if (exitCode === 28) {
-          root.llamaModelLoadError = "Connection timeout: llama-server not responding.";
-        } else {
-          root.llamaModelLoadError = "llama-server not running (exit code: " + exitCode + ").";
-        }
-      }
-    }
-  }
-
   // =====================
   // Chat Functions
   // =====================
 
-  // Send a message to active provider (optionally with web search)
+  /** Send a user message to the active provider, optionally with web search. */
   function sendMessage(userMessage) {
     Logger.i("AIChat", "sendMessage called with: " + userMessage);
     if (!userMessage || userMessage.trim() === "")
@@ -551,8 +406,14 @@ Item {
     if (root.isGenerating)
       return;
 
-    var currentModel = activeProvider === "ollama" ? ollamaModel : (activeProvider === "lmstudio" ? lmStudioModel : llamaModel);
-    if (!currentModel || currentModel.trim() === "") {
+    if (!root.hasEnabledProvider) {
+      root.errorMessage = "No AI provider enabled. Open settings to enable one.";
+      ToastService.showError(root.errorMessage);
+      return;
+    }
+
+    var slot = root.activeSlot;
+    if (!slot || !slot.model || slot.model.trim() === "") {
       root.errorMessage = "Please select a model in settings";
       ToastService.showError(root.errorMessage);
       return;
@@ -574,16 +435,72 @@ Item {
         startWebSearch(userMessage.trim());
       }
     } else {
-      if (activeProvider === "ollama")
-        sendOllamaRequest();
-      else if (activeProvider === "lmstudio")
-        sendLmStudioRequest();
-      else
-        sendLlamaRequest();
+      root.sendWithActiveSlot("");
     }
   }
 
-  // Edit a message and regenerate from there
+  /** Send the built conversation history through the active slot.
+  *  @param promptOverride - Search-enhanced system prompt, or ""
+  */
+  function sendWithActiveSlot(promptOverride) {
+    var slot = root.activeSlot;
+    if (!slot) {
+      root.isGenerating = false;
+      root.errorMessage = "No AI provider enabled. Open settings to enable one.";
+      return;
+    }
+    root.streamingProvider = slot.providerKey;
+    slot.send(root.buildConversationHistory(), promptOverride);
+  }
+
+  /** Route a streamed chunk into the visible response. */
+  function handleSlotChunk(key, text) {
+    if (!root.isGenerating || key !== root.streamingProvider) {
+      return;
+    }
+    root.currentResponse += text;
+  }
+
+  /** Finalize a completed stream. */
+  function handleSlotFinished(key, fullText) {
+    if (!root.isGenerating || key !== root.streamingProvider) {
+      return;
+    }
+    root.isGenerating = false;
+    root.streamingProvider = "";
+    root.currentResponse = "";
+
+    if (fullText && fullText.trim() !== "") {
+      root.addMessage("assistant", fullText.trim());
+    }
+    root.chatInputText = "";
+    root.chatInputCursorPosition = 0;
+    root.saveState();
+  }
+
+  /** Surface a slot failure. */
+  function handleSlotFailed(key, message) {
+    if (!root.isGenerating || key !== root.streamingProvider) {
+      return;
+    }
+    root.isGenerating = false;
+    root.streamingProvider = "";
+    root.currentResponse = "";
+    root.errorMessage = message || "Request failed";
+  }
+
+  /** Keep whatever was streamed before a slot disappeared (provider disabled). */
+  function finishInterruptedStream() {
+    root.isGenerating = false;
+    root.streamingProvider = "";
+    if (root.currentResponse.trim() !== "") {
+      root.addMessage("assistant", root.currentResponse.trim());
+    }
+    root.currentResponse = "";
+    root.saveState();
+  }
+
+  /** Edit a message and regenerate from there. */
   function editMessage(id, newContent) {
     if (root.isGenerating)
       return;
@@ -604,7 +521,7 @@ Item {
     sendMessage(newContent);
   }
 
-  // Regenerate the last assistant response
+  /** Regenerate the last assistant response. */
   function regenerateLastResponse() {
     if (root.isGenerating)
       return;
@@ -625,17 +542,11 @@ Item {
       root.isGenerating = true;
       root.currentResponse = "";
       root.errorMessage = "";
-
-      if (activeProvider === "ollama")
-        sendOllamaRequest();
-      else if (activeProvider === "lmstudio")
-        sendLmStudioRequest();
-      else
-        sendLlamaRequest();
+      root.sendWithActiveSlot("");
     }
   }
 
-  // Stop generation (also cancels rephrase and web search)
+  /** Stop generation, keeping the partial reply. */
   function stopGeneration() {
     if (!root.isGenerating)
       return;
@@ -646,12 +557,8 @@ Item {
       rephraseProcess.running = false;
     if (webSearchProcess.running)
       webSearchProcess.running = false;
-    if (ollamaProcess.running)
-      ollamaProcess.running = false;
-    if (lmStudioProcess.running)
-      lmStudioProcess.running = false;
-    if (llamaProcess.running)
-      llamaProcess.running = false;
+
+    root.abortAllSlots();
 
     root.isGenerating = false;
     root.isRephrasing = false;
@@ -660,9 +567,19 @@ Item {
       root.addMessage("assistant", root.currentResponse.trim());
     }
     root.currentResponse = "";
+    root.streamingProvider = "";
   }
 
-  // Build conversation history for API
+  /** Abort every live provider slot. */
+  function abortAllSlots() {
+    for (var key in root.slotMap) {
+      if (root.slotMap[key] && root.slotMap[key].abort) {
+        root.slotMap[key].abort();
+      }
+    }
+  }
+
+  /** Build conversation history in API turn format. */
   function buildConversationHistory() {
     var history = [];
     for (var i = 0; i < root.messages.length; i++) {
@@ -674,267 +591,32 @@ Item {
     return history;
   }
 
-  // =====================
-  // Ollama API Process
-  // =====================
-  Process {
-    id: ollamaProcess
-    property string buffer: ""
-
-    stdout: SplitParser {
-      onRead: function (data) {
-        ollamaProcess.handleStreamData(data);
-      }
-    }
-
-    stderr: StdioCollector {
-      onStreamFinished: {
-        if (text && text.trim() !== "") {
-          var stderrText = text.trim();
-          if (stderrText.includes("Connection refused")) {
-            root.errorMessage = "Connection refused: Ollama server is not running.";
-          } else if (stderrText.includes("Failed to connect")) {
-            root.errorMessage = "Connection failed: Unable to reach Ollama server.";
-          } else if (stderrText.includes("timeout")) {
-            root.errorMessage = "Connection timeout: Ollama server not responding.";
-          } else {
-            root.errorMessage = "Ollama error: " + stderrText;
-          }
-          Logger.e("AIChat", "Ollama stderr: " + text);
-        }
-      }
-    }
-
-    function handleStreamData(data) {
-      var result = ProviderLogic.parseOllamaStream(data);
-      if (!result)
-        return;
-
-      if (result.content) {
-        root.currentResponse += result.content;
-      } else if (result.error) {
-        Logger.e("AIChat", "Ollama stream error: " + result.error);
-      } else if (result.raw) {
-        ollamaProcess.buffer += result.raw;
-        try {
-          var errorJson = JSON.parse(ollamaProcess.buffer);
-          if (errorJson.error)
-            root.errorMessage = errorJson.error.message || "API error";
-          ollamaProcess.buffer = "";
-        } catch (e) {}
-      }
-    }
-
-    onExited: function (exitCode, exitStatus) {
-      if (root.isManuallyStopped) {
-        root.isManuallyStopped = false;
-        return;
-      }
-      root.isGenerating = false;
-
-      if (exitCode !== 0 && root.currentResponse === "") {
-        if (root.errorMessage === "")
-          root.errorMessage = "Ollama server not running or request failed";
-        return;
-      }
-
-      if (root.currentResponse.trim() !== "") {
-        root.addMessage("assistant", root.currentResponse.trim());
-      }
-      root.chatInputText = "";
-      root.chatInputCursorPosition = 0;
-      root.saveState();
-      ollamaProcess.buffer = "";
-    }
-  }
-
-  function sendOllamaRequest(customSystemPrompt) {
-    var systemPrompt = customSystemPrompt || ollamaSystemPrompt;
-    var history = buildConversationHistory();
-    var commandData = ProviderLogic.buildOllamaCommand(ollamaBaseUrl, ollamaModel, systemPrompt, history, ollamaTemperature);
-    Logger.i("AIChat", "sendOllamaRequest: endpoint=" + commandData.url);
-    ollamaProcess.buffer = "";
-    ollamaProcess.command = commandData.args;
-    ollamaProcess.running = true;
-  }
-
-  // =====================
-  // LM Studio API Process
-  // =====================
-  Process {
-    id: lmStudioProcess
-    property string buffer: ""
-
-    stdout: SplitParser {
-      onRead: function (data) {
-        lmStudioProcess.handleStreamData(data);
-      }
-    }
-
-    stderr: StdioCollector {
-      onStreamFinished: {
-        if (text && text.trim() !== "") {
-          var stderrText = text.trim();
-          if (stderrText.includes("Connection refused")) {
-            root.errorMessage = "Connection refused: LM Studio server is not running.";
-          } else if (stderrText.includes("Failed to connect")) {
-            root.errorMessage = "Connection failed: Unable to reach LM Studio server.";
-          } else if (stderrText.includes("timeout")) {
-            root.errorMessage = "Connection timeout: LM Studio server not responding.";
-          } else {
-            root.errorMessage = "LM Studio error: " + stderrText;
-          }
-          Logger.e("AIChat", "LM Studio stderr: " + text);
-        }
-      }
-    }
-
-    function handleStreamData(data) {
-      var result = ProviderLogic.parseLmStudioStream(data);
-      if (!result)
-        return;
-
-      if (result.content) {
-        root.currentResponse += result.content;
-      } else if (result.error) {
-        Logger.e("AIChat", "LM Studio stream error: " + result.error);
-      } else if (result.raw) {
-        lmStudioProcess.buffer += result.raw;
-        try {
-          var errorJson = JSON.parse(lmStudioProcess.buffer);
-          if (errorJson.error)
-            root.errorMessage = errorJson.error.message || "API error";
-          lmStudioProcess.buffer = "";
-        } catch (e) {}
-      }
-    }
-
-    onExited: function (exitCode, exitStatus) {
-      if (root.isManuallyStopped) {
-        root.isManuallyStopped = false;
-        return;
-      }
-      root.isGenerating = false;
-
-      if (exitCode !== 0 && root.currentResponse === "") {
-        if (root.errorMessage === "")
-          root.errorMessage = "LM Studio server not running or request failed";
-        return;
-      }
-
-      if (root.currentResponse.trim() !== "") {
-        root.addMessage("assistant", root.currentResponse.trim());
-      }
-      root.chatInputText = "";
-      root.chatInputCursorPosition = 0;
-      root.saveState();
-      lmStudioProcess.buffer = "";
-    }
-  }
-
-  function sendLmStudioRequest(customSystemPrompt) {
-    var systemPrompt = customSystemPrompt || lmStudioSystemPrompt;
-    var history = buildConversationHistory();
-    var commandData = ProviderLogic.buildLmStudioCommand(lmStudioBaseUrl, lmStudioModel, systemPrompt, history, lmStudioTemperature);
-    Logger.i("AIChat", "sendLmStudioRequest: endpoint=" + commandData.url);
-    lmStudioProcess.buffer = "";
-    lmStudioProcess.command = commandData.args;
-    lmStudioProcess.running = true;
-  }
-
-  // =====================
-  // llama.cpp API Process
-  // =====================
-  Process {
-    id: llamaProcess
-    property string buffer: ""
-
-    stdout: SplitParser {
-      onRead: function (data) {
-        llamaProcess.handleStreamData(data);
-      }
-    }
-
-    stderr: StdioCollector {
-      onStreamFinished: {
-        if (text && text.trim() !== "") {
-          var stderrText = text.trim();
-          if (stderrText.includes("Connection refused")) {
-            root.errorMessage = "Connection refused: llama-server is not running.";
-          } else if (stderrText.includes("Failed to connect")) {
-            root.errorMessage = "Connection failed: Unable to reach llama-server.";
-          } else if (stderrText.includes("timeout")) {
-            root.errorMessage = "Connection timeout: llama-server not responding.";
-          } else {
-            root.errorMessage = "llama-server error: " + stderrText;
-          }
-          Logger.e("AIChat", "llama-server stderr: " + text);
-        }
-      }
-    }
-
-    function handleStreamData(data) {
-      var result = ProviderLogic.parseLlamaStream(data);
-      if (!result)
-        return;
-
-      if (result.content) {
-        root.currentResponse += result.content;
-      } else if (result.error) {
-        Logger.e("AIChat", "llama-server stream error: " + result.error);
-      } else if (result.raw) {
-        llamaProcess.buffer += result.raw;
-        try {
-          var errorJson = JSON.parse(llamaProcess.buffer);
-          if (errorJson.error)
-            root.errorMessage = errorJson.error.message || "API error";
-          llamaProcess.buffer = "";
-        } catch (e) {}
-      }
-    }
-
-    onExited: function (exitCode, exitStatus) {
-      if (root.isManuallyStopped) {
-        root.isManuallyStopped = false;
-        return;
-      }
-      root.isGenerating = false;
-
-      if (exitCode !== 0 && root.currentResponse === "") {
-        if (root.errorMessage === "")
-          root.errorMessage = "llama-server not running or request failed";
-        return;
-      }
-
-      if (root.currentResponse.trim() !== "") {
-        root.addMessage("assistant", root.currentResponse.trim());
-      }
-      root.chatInputText = "";
-      root.chatInputCursorPosition = 0;
-      root.saveState();
-      llamaProcess.buffer = "";
-    }
-  }
-
-  function sendLlamaRequest(customSystemPrompt) {
-    var systemPrompt = customSystemPrompt || llamaSystemPrompt;
-    var history = buildConversationHistory();
-    var commandData = ProviderLogic.buildLlamaCommand(llamaBaseUrl, llamaModel, systemPrompt, history, llamaTemperature);
-    Logger.i("AIChat", "sendLlamaRequest: endpoint=" + commandData.url);
-    llamaProcess.buffer = "";
-    llamaProcess.command = commandData.args;
-    llamaProcess.running = true;
+  /** Shutdown hook: cancel slots and the web search/rephrase helpers. */
+  function cleanupProcesses() {
+    root.abortAllSlots();
+    if (rephraseProcess.running)
+      rephraseProcess.running = false;
+    if (webSearchProcess.running)
+      webSearchProcess.running = false;
   }
 
   // =====================
   // Web Search: Rephrase follow-up question
   // =====================
 
-  // Rephrase a follow-up question into a standalone search query via non-streaming LLM call
+  /** Rephrase a follow-up question into a standalone search query. */
   function startRephrase(userMessage) {
     Logger.i("AIChat", "Rephrasing follow-up question");
     root.isRephrasing = true;
     root.errorMessage = "";
+
+    var slot = root.activeSlot;
+    if (!slot) {
+      root.isRephrasing = false;
+      root.isGenerating = false;
+      root.errorMessage = "No AI provider enabled. Open settings to enable one.";
+      return;
+    }
 
     var history = [];
     for (var i = 0; i < root.messages.length - 1; i++) {
@@ -944,9 +626,7 @@ Item {
                    });
     }
 
-    var baseUrl = activeProvider === "ollama" ? ollamaBaseUrl : (activeProvider === "lmstudio" ? lmStudioBaseUrl : llamaBaseUrl);
-    var model = activeProvider === "ollama" ? ollamaModel : (activeProvider === "lmstudio" ? lmStudioModel : llamaModel);
-    var commandData = ProviderLogic.buildRephraseCommand(baseUrl, model, history, userMessage, activeProvider !== "ollama");
+    var commandData = ProviderLogic.buildRephraseCommand(slot.providerKey, slot.baseUrl, slot.model, history, userMessage);
     Logger.i("AIChat", "Rephrase: endpoint=" + commandData.url);
 
     rephraseProcess.command = commandData.args;
@@ -993,7 +673,7 @@ Item {
   // Web Search: Search engine query
   // =====================
 
-  // Execute a web search using the configured provider
+  /** Run the configured search engine and inject the results. */
   function startWebSearch(query) {
     Logger.i("AIChat", "Web searching for: " + query);
     root.isSearchingWeb = true;
@@ -1063,17 +743,11 @@ Item {
       var results = ProviderLogic.parseSearchResults(webSearchProcess.searchProvider, html, opts);
       Logger.i("AIChat", "Web search returned " + results.length + " results");
 
-      var systemPrompt = activeProvider === "ollama" ? ollamaSystemPrompt : (activeProvider === "lmstudio" ? lmStudioSystemPrompt : llamaSystemPrompt);
-      var enhancedPrompt = ProviderLogic.buildEnhancedSystemPrompt(systemPrompt, results, webSearchProcess.searchQuery);
+      var slot = root.activeSlot;
+      var baseSystemPrompt = slot ? root.providerSystemPrompt(slot.providerKey) : ProviderLogic.DEFAULT_SYSTEM_PROMPT;
+      var enhancedPrompt = ProviderLogic.buildEnhancedSystemPrompt(baseSystemPrompt, results, webSearchProcess.searchQuery);
 
-      // Send to LLM with search-enhanced system prompt
-      if (activeProvider === "ollama") {
-        sendOllamaRequest(enhancedPrompt);
-      } else if (activeProvider === "lmstudio") {
-        sendLmStudioRequest(enhancedPrompt);
-      } else {
-        sendLlamaRequest(enhancedPrompt);
-      }
+      root.sendWithActiveSlot(enhancedPrompt);
     }
   }
 }

@@ -29,7 +29,10 @@ Item {
   readonly property string model: mainInstance?.model || ""
   readonly property var availableModels: mainInstance?.availableModels || []
   readonly property bool isLoadingModels: mainInstance?.isLoadingModels || false
-  readonly property string activeProvider: mainInstance?.activeProvider || "ollama"
+  readonly property string activeProvider: mainInstance?.activeProvider || ""
+  readonly property string providerLabel: mainInstance?.providerLabel || ""
+  readonly property string providerBadgeColor: mainInstance?.providerBadgeColor || ""
+  readonly property bool hasEnabledProvider: mainInstance ? (mainInstance.hasEnabledProvider ?? true) : true
 
   ColumnLayout {
     anchors.fill: parent
@@ -49,16 +52,16 @@ Item {
 
       // Provider indicator
       Rectangle {
-        Layout.preferredWidth: providerLabel.width + Style.marginM * 2
-        Layout.preferredHeight: providerLabel.height + Style.marginS * 2
-        color: root.activeProvider === "ollama" ? "#00AA00" : (root.activeProvider === "lmstudio" ? "#0066CC" : "#B85C00")
+        Layout.preferredWidth: providerBadgeText.width + Style.marginM * 2
+        Layout.preferredHeight: providerBadgeText.height + Style.marginS * 2
+        color: root.providerBadgeColor !== "" ? root.providerBadgeColor : Color.mOutline
         radius: Style.radiusS
         opacity: 0.9
 
         NText {
-          id: providerLabel
+          id: providerBadgeText
           anchors.centerIn: parent
-          text: root.activeProvider === "ollama" ? "Ollama" : (root.activeProvider === "lmstudio" ? "LM Studio" : "llama.cpp")
+          text: root.providerLabel !== "" ? root.providerLabel : "No provider"
           color: "white"
           pointSize: Style.fontSizeXS
           font.weight: Font.Bold
@@ -147,15 +150,10 @@ Item {
         icon: "refresh"
         colorFg: Color.mOnSurfaceVariant
         tooltipText: "Refresh Models"
+        enabled: root.hasEnabledProvider
         onClicked: {
-          if (mainInstance) {
-            if (root.activeProvider === "ollama" && mainInstance.loadOllamaModels) {
-              mainInstance.loadOllamaModels();
-            } else if (root.activeProvider === "lmstudio" && mainInstance.loadLmStudioModels) {
-              mainInstance.loadLmStudioModels();
-            } else if (root.activeProvider === "llama" && mainInstance.loadLlamaModels) {
-              mainInstance.loadLlamaModels();
-            }
+          if (mainInstance && mainInstance.refreshActiveModels) {
+            mainInstance.refreshActiveModels();
           }
         }
       }
@@ -190,6 +188,36 @@ Item {
             if (mainInstance)
               mainInstance.clearMessages();
           }
+        }
+      }
+    }
+
+    // No enabled provider
+    Rectangle {
+      Layout.fillWidth: true
+      Layout.preferredHeight: noProviderRow.implicitHeight + Style.marginS * 2
+      color: Qt.alpha(Color.mError, 0.2)
+      radius: Style.radiusS
+      visible: !root.hasEnabledProvider
+
+      RowLayout {
+        id: noProviderRow
+        anchors.fill: parent
+        anchors.margins: Style.marginS
+        spacing: Style.marginS
+
+        NIcon {
+          icon: "alert-triangle"
+          color: Color.mError
+          pointSize: Style.fontSizeM
+        }
+
+        NText {
+          Layout.fillWidth: true
+          text: "No AI provider is enabled. Open settings to enable one."
+          color: Color.mError
+          pointSize: Style.fontSizeS
+          wrapMode: Text.WordWrap
         }
       }
     }

@@ -18,6 +18,17 @@ import qs.Widgets
 Item {
   id: root
 
+  // Live chat controller (shared with the chat view) so provider settings can
+  // list models and trigger refreshes.
+  property var mainInstance: null
+
+  // The page may assign mainInstance after the loader already finished, so
+  // forward late assignments to the already-loaded settings content.
+  onMainInstanceChanged: {
+    if (settingsLoader.item)
+      settingsLoader.item.mainInstance = mainInstance;
+  }
+
   // Ask the page to swap back to the chat view.
   signal requestClose
 
@@ -58,6 +69,17 @@ Item {
       Layout.fillWidth: true
     }
 
+    // The controller is missing when the chat failed to load; settings must
+    // still be editable, so explain why model lists stay empty.
+    NText {
+      Layout.fillWidth: true
+      visible: !root.mainInstance
+      text: "The chat controller is not running, so model lists cannot be fetched. Provider settings can still be edited."
+      color: Color.mError
+      pointSize: Style.fontSizeXS
+      wrapMode: Text.WordWrap
+    }
+
     // -- Settings content --
     NScrollView {
       id: scrollView
@@ -71,6 +93,12 @@ Item {
         id: settingsLoader
         width: scrollView.availableWidth
         source: "AIChatSettings.qml"
+
+        onLoaded: {
+          if (item) {
+            item.mainInstance = root.mainInstance;
+          }
+        }
       }
     }
   }
