@@ -27,9 +27,9 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import qs.Commons
+import qs.Modules.Panels.Dashboard.Pages.AgentsChat
 import qs.Modules.Panels.Settings.Tabs
 import qs.Modules.Panels.Settings.Tabs.About
-import qs.Modules.Panels.Dashboard.Pages.AIChat
 import qs.Modules.Panels.Settings.Tabs.Audio
 import qs.Modules.Panels.Settings.Tabs.Bar
 import qs.Modules.Panels.Settings.Tabs.ColorScheme
@@ -481,8 +481,8 @@ Item {
     GeneralTab {}
   }
   Component {
-    id: aiChatTab
-    AIChatSettings {}
+    id: agentsChatTab
+    AgentsChatSettings {}
   }
   Component {
     id: launcherTab
@@ -574,10 +574,10 @@ Item {
             "source": generalTab
           },
           {
-            "id": SettingsPanel.Tab.AIChat,
-            "label": "panels.ai-chat.title",
+            "id": SettingsPanel.Tab.AgentsChat,
+            "label": "panels.agents-chat.title",
             "icon": "sparkles",
-            "source": aiChatTab
+            "source": agentsChatTab
           },
           {
             "id": SettingsPanel.Tab.UserInterface,

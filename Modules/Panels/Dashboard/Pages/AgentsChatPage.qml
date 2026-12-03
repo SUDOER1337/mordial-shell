@@ -1,5 +1,5 @@
 /*
-* AI Chat page for Mordial Shell
+* Agents Chat page for Mordial Shell
 * Adapted from unified-ai-panel plugin
 * Original author: SUDOER1337 (based on j-1in's work)
 * Repository: https://github.com/noctalia-dev/noctalia-plugins
@@ -31,24 +31,24 @@ Rectangle {
   }
 
   Component.onCompleted: {
-    // Initialize the AI Chat main instance
-    var component = Qt.createComponent("AIChat/AIChatMain.qml");
+    // Initialize the Agents Chat main instance
+    var component = Qt.createComponent("AgentsChat/AgentsChatMain.qml");
     if (component.status === Component.Ready) {
       mainInstance = component.createObject(root);
       if (mainInstance) {
-        Logger.i("AIChatPage", "AI Chat main instance created");
+        Logger.i("AgentsChatPage", "Agents Chat main instance created");
       }
     } else if (component.status === Component.Error) {
-      Logger.e("AIChatPage", "Failed to load AIChatMain:", component.errorString());
+      Logger.e("AgentsChatPage", "Failed to load AgentsChatMain:", component.errorString());
     } else {
       component.statusChanged.connect(function () {
         if (component.status === Component.Ready) {
           mainInstance = component.createObject(root);
           if (mainInstance) {
-            Logger.i("AIChatPage", "AI Chat main instance created (async)");
+            Logger.i("AgentsChatPage", "Agents Chat main instance created (async)");
           }
         } else if (component.status === Component.Error) {
-          Logger.e("AIChatPage", "Failed to load AIChatMain:", component.errorString());
+          Logger.e("AgentsChatPage", "Failed to load AgentsChatMain:", component.errorString());
         }
       });
     }
@@ -75,7 +75,7 @@ Rectangle {
 
       NText {
         Layout.alignment: Qt.AlignHCenter
-        text: "AI Chat"
+        text: "Agents Chat"
         color: Color.mOnSurfaceVariant
         pointSize: Style.fontSizeL
         font.weight: Font.Medium
@@ -93,21 +93,21 @@ Rectangle {
 
       NButton {
         Layout.alignment: Qt.AlignHCenter
-        text: "Open AI Chat Settings"
+        text: "Open Agents Chat Settings"
         onClicked: root.settingsMode = true
       }
     }
   }
 
-  // Load the AI Chat view, or its inline settings when requested
+  // Load the Agents Chat view, or its inline settings when requested
   Loader {
-    id: aiChatLoader
+    id: agentsChatLoader
     anchors.fill: parent
     anchors.margins: Style.marginM
     // The settings view works without a controller (it just cannot list live
     // models), so it must load even when the chat view cannot.
     active: root.settingsMode || mainInstance !== null
-    source: root.settingsMode ? "AIChat/AIChatSettingsView.qml" : "AIChat/AIChatView.qml"
+    source: root.settingsMode ? "AgentsChat/AgentsChatSettingsView.qml" : "AgentsChat/AgentsChatView.qml"
 
     onLoaded: {
       // The chat view and the settings view both need the controller: the
@@ -119,7 +119,7 @@ Rectangle {
   }
 
   Connections {
-    target: aiChatLoader.item
+    target: agentsChatLoader.item
     ignoreUnknownSignals: true
 
     // Settings button on the chat view: swap the chat UI for the settings UI.

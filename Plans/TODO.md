@@ -26,7 +26,7 @@
 - clipboard text only data are displaying with the "missing texture" icon
 - some texts like "{counts}" , "{widget}"
 - Notification layout should be better
-- outlines is not showing on AI chats
+- outlines is not showing on Agents Chats
 - outlines look off on the Dashboard sidebar
 
 ### Menus

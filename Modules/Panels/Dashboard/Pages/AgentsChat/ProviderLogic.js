@@ -1,8 +1,8 @@
 .pragma library
 
-// File: Modules/Panels/Dashboard/Pages/AIChat/ProviderLogic.js
+// File: Modules/Panels/Dashboard/Pages/AgentsChat/ProviderLogic.js
 // =============================================================================
-// AI Chat provider logic: provider registry, request builders, stream and
+// Agents Chat provider logic: provider registry, request builders, stream and
 // model-list parsers, error descriptions, web search and state cache helpers.
 //
 // Adapted from unified-ai-panel plugin

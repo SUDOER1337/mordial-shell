@@ -69,7 +69,7 @@ SmartPanel {
   // wins, so callers do not have to know which page is currently shown.
   enum Page {
     Home,
-    AIChat,
+    AgentsChat,
     Wallpaper
   }
 
@@ -82,7 +82,7 @@ SmartPanel {
   // Pages live inside the panelContent Component, so their ids are not visible
   // from this scope. The component assigns these references on completion.
   property Item homePage: null
-  property Item aiChatPage: null
+  property Item agentsChatPage: null
   property Item wallpaperPage: null
   property int pageCount: 0
 
@@ -90,8 +90,8 @@ SmartPanel {
   readonly property Item activePage: {
     if (currentPage === DashboardPanel.Page.Wallpaper)
       return wallpaperPage;
-    if (currentPage === DashboardPanel.Page.AIChat)
-      return aiChatPage;
+    if (currentPage === DashboardPanel.Page.AgentsChat)
+      return agentsChatPage;
     return homePage;
   }
 
@@ -243,7 +243,7 @@ SmartPanel {
     // Publish page references to the root scope; their ids are not visible there.
     Component.onCompleted: {
       root.homePage = homePage;
-      root.aiChatPage = aiChatPage;
+      root.agentsChatPage = agentsChatPage;
       root.wallpaperPage = wallpaperPage;
       root.pageCount = sidebar.tabCount;
     }
@@ -344,8 +344,8 @@ SmartPanel {
           }
         }
 
-        AIChatPage {
-          id: aiChatPage
+        AgentsChatPage {
+          id: agentsChatPage
           screen: root.screen
         }
 

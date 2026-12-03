@@ -1,5 +1,5 @@
 /*
-* AI Chat settings content, shown inline on the Dashboard.
+* Agents Chat settings content, shown inline on the Dashboard.
 * Provider sections are generated from the provider registry
 * (ProviderSettingsSlot.qml), so adding or removing a provider does not touch
 * this file's layout.
@@ -14,7 +14,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "ProviderLogic.js" as ProviderLogic
 import qs.Commons
-import qs.Modules.Panels.Dashboard.Pages.AIChat
+import qs.Modules.Panels.Dashboard.Pages.AgentsChat
 import qs.Widgets
 
 ColumnLayout {
@@ -24,21 +24,21 @@ ColumnLayout {
   property var mainInstance: null
 
   // Active provider selection
-  property string editActiveProvider: Settings.data.aiChat?.activeProvider || ProviderLogic.DEFAULT_PROVIDER
+  property string editActiveProvider: Settings.data.agentsChat?.activeProvider || ProviderLogic.DEFAULT_PROVIDER
 
   // General Settings
-  property int editMaxHistoryLength: Settings.data.aiChat?.maxHistoryLength || 100
+  property int editMaxHistoryLength: Settings.data.agentsChat?.maxHistoryLength || 100
 
   // Internet Search Settings
-  property bool editInternetSearchEnabled: Settings.data.aiChat?.internetSearch?.enabled || false
-  property string editInternetSearchProvider: Settings.data.aiChat?.internetSearch?.provider || "duckduckgo"
-  property int editInternetSearchMaxResults: Settings.data.aiChat?.internetSearch?.maxResults || 5
-  property string editInternetSearchSearxngUrl: Settings.data.aiChat?.internetSearch?.searxngUrl || ""
-  property bool editInternetSearchSearxngJsonMode: Settings.data.aiChat?.internetSearch?.searxngJsonMode !== false
-  property bool editInternetSearchFollowUpRephrase: Settings.data.aiChat?.internetSearch?.followUpRephrase || false
+  property bool editInternetSearchEnabled: Settings.data.agentsChat?.internetSearch?.enabled || false
+  property string editInternetSearchProvider: Settings.data.agentsChat?.internetSearch?.provider || "duckduckgo"
+  property int editInternetSearchMaxResults: Settings.data.agentsChat?.internetSearch?.maxResults || 5
+  property string editInternetSearchSearxngUrl: Settings.data.agentsChat?.internetSearch?.searxngUrl || ""
+  property bool editInternetSearchSearxngJsonMode: Settings.data.agentsChat?.internetSearch?.searxngJsonMode !== false
+  property bool editInternetSearchFollowUpRephrase: Settings.data.agentsChat?.internetSearch?.followUpRephrase || false
 
   readonly property var enabledProviderKeys: ProviderLogic.PROVIDER_ORDER.filter(function (key) {
-    return Settings.data.aiChat?.[key]?.enabled !== false;
+    return Settings.data.agentsChat?.[key]?.enabled !== false;
   })
 
   // Never show a disabled provider as selected: fall back to the first one
@@ -58,7 +58,7 @@ ColumnLayout {
 
   Component.onCompleted: {
     root._ready = true;
-    Logger.i("AIChatSettings", "Settings UI loaded");
+    Logger.i("AgentsChatSettings", "Settings UI loaded");
   }
 
   // -- Auto-persist --
@@ -108,8 +108,8 @@ ColumnLayout {
     currentKey: root.effectiveActiveProvider
     onSelected: function (key) {
       root.editActiveProvider = key;
-      if (Settings.data.aiChat) {
-        Settings.data.aiChat.activeProvider = key;
+      if (Settings.data.agentsChat) {
+        Settings.data.agentsChat.activeProvider = key;
         Settings.saveImmediate();
       }
     }
@@ -120,7 +120,7 @@ ColumnLayout {
   NText {
     Layout.fillWidth: true
     visible: root.enabledProviderKeys.length === 0
-    text: "No provider is enabled. Enable at least one below to use AI Chat."
+    text: "No provider is enabled. Enable at least one below to use Agents Chat."
     color: Color.mError
     pointSize: Style.fontSizeXS
     wrapMode: Text.WordWrap
@@ -297,7 +297,7 @@ ColumnLayout {
   // ==================
   /** Flush provider slots and persist the shell-level settings. */
   function saveSettings() {
-    if (!Settings.data.aiChat) {
+    if (!Settings.data.agentsChat) {
       return;
     }
 
@@ -310,19 +310,19 @@ ColumnLayout {
     }
 
     if (root.effectiveActiveProvider !== "") {
-      Settings.data.aiChat.activeProvider = root.effectiveActiveProvider;
+      Settings.data.agentsChat.activeProvider = root.effectiveActiveProvider;
     }
 
-    Settings.data.aiChat.maxHistoryLength = root.editMaxHistoryLength;
+    Settings.data.agentsChat.maxHistoryLength = root.editMaxHistoryLength;
 
-    Settings.data.aiChat.internetSearch.enabled = root.editInternetSearchEnabled;
-    Settings.data.aiChat.internetSearch.provider = root.editInternetSearchProvider;
-    Settings.data.aiChat.internetSearch.maxResults = root.editInternetSearchMaxResults;
-    Settings.data.aiChat.internetSearch.searxngUrl = root.editInternetSearchSearxngUrl;
-    Settings.data.aiChat.internetSearch.searxngJsonMode = root.editInternetSearchSearxngJsonMode;
-    Settings.data.aiChat.internetSearch.followUpRephrase = root.editInternetSearchFollowUpRephrase;
+    Settings.data.agentsChat.internetSearch.enabled = root.editInternetSearchEnabled;
+    Settings.data.agentsChat.internetSearch.provider = root.editInternetSearchProvider;
+    Settings.data.agentsChat.internetSearch.maxResults = root.editInternetSearchMaxResults;
+    Settings.data.agentsChat.internetSearch.searxngUrl = root.editInternetSearchSearxngUrl;
+    Settings.data.agentsChat.internetSearch.searxngJsonMode = root.editInternetSearchSearxngJsonMode;
+    Settings.data.agentsChat.internetSearch.followUpRephrase = root.editInternetSearchFollowUpRephrase;
 
     Settings.saveImmediate();
-    Logger.i("AIChatSettings", "Settings saved successfully");
+    Logger.i("AgentsChatSettings", "Settings saved successfully");
   }
 }

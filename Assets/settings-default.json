@@ -147,6 +147,18 @@
     "reverseScroll": false,
     "smoothScrollEnabled": true
   },
+  "lockScreen": {
+    "clockFontFamily": "",
+    "dateFontFamily": "",
+    "clockFontSize": 96,
+    "dateFontSize": 20,
+    "clockFontWeight": 700,
+    "dateFontWeight": 600,
+    "clockDateSpacing": 18,
+    "verticalOffset": 0,
+    "backgroundColorKey": "surface",
+    "foregroundColorKey": "onSurface"
+  },
   "ui": {
     "fontDefault": "",
     "fontFixed": "",
@@ -575,7 +587,7 @@
     "gridSnapScale": false,
     "monitorWidgets": []
   },
-  "aiChat": {
+  "agentsChat": {
     "activeProvider": "llama",
     "maxHistoryLength": 100,
     "ollama": {

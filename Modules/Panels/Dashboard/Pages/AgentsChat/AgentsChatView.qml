@@ -161,7 +161,7 @@ Item {
       NIconButton {
         icon: "settings"
         colorFg: Color.mOnSurfaceVariant
-        tooltipText: "AI Chat Settings"
+        tooltipText: "Agents Chat Settings"
         onClicked: root.requestSettings()
       }
 
@@ -214,7 +214,7 @@ Item {
 
         NText {
           Layout.fillWidth: true
-          text: "No AI provider is enabled. Open settings to enable one."
+          text: "No Agents Chat provider is enabled. Open settings to enable one."
           color: Color.mError
           pointSize: Style.fontSizeS
           wrapMode: Text.WordWrap

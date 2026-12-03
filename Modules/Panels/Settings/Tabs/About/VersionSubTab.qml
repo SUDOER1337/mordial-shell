@@ -427,10 +427,13 @@ ColumnLayout {
         if (!disk?.result || !Array.isArray(disk.result) || disk.result.length === 0)
           return "N/A";
         const rootDisk = disk.result.find(d => d.mountpoint === "/");
-        if (!rootDisk?.bytes)
+        if (!rootDisk?.bytes || rootDisk.bytes.total === undefined || rootDisk.bytes.total === null)
           return "N/A";
-        const used = (rootDisk.bytes.used / root.gigaD).toFixed(1);
-        const total = (rootDisk.bytes.total / root.gigaD).toFixed(1);
+        const totalBytes = rootDisk.bytes.total;
+        // fastfetch reports only { free, total }; fall back to total - free when "used" is absent
+        const usedBytes = (rootDisk.bytes.used !== undefined && rootDisk.bytes.used !== null) ? rootDisk.bytes.used : (totalBytes - (rootDisk.bytes.free || 0));
+        const used = (usedBytes / root.gigaD).toFixed(1);
+        const total = (totalBytes / root.gigaD).toFixed(1);
         return used + " GB / " + total + " GB" + " (" + rootDisk.filesystem + ")";
       }
       color: Color.mOnSurface

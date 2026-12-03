@@ -12,24 +12,6 @@
 - **Goals:** keep the QML shell functional, support MangoWC only (via mmsg IPC), fix bugs, add fitting features, preserve existing configs/themes.
 - **Non-goals:** C++/architectural rewrite, competing with Noctalia v5, official support or SLAs.
 
-## Configuration Migration (from Noctalia v4)
-
-Paths changed:
-
-```
-~/.config/noctalia/  →  ~/.config/mordial/
-~/.cache/noctalia/   →  ~/.cache/mordial/
-```
-
-`MORDIAL_CONFIG_DIR` / `MORDIAL_CACHE_DIR` override the defaults. To migrate manually:
-
-```bash
-cp -r ~/.config/noctalia/ ~/.config/mordial/
-cp -r ~/.cache/noctalia/ ~/.cache/mordial/
-```
-
-Then rename scheme names in `settings.json`: `"Noctalia (default)"` → `"Mordial (default)"`, `"Noctalia (legacy)"` → `"Mordial (legacy)"`.
-
 ## Upstream Relationship
 
 Mordial runs on **upstream Quickshell**, not the archived `noctalia-qs` fork. Three features are re-applied as build-time patches in `nix/quickshell-patched.nix` (sources in `nix/patches/quickshell/`):

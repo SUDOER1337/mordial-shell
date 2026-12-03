@@ -8,6 +8,7 @@
 //   resolveColorKey(key)          - Map "primary"/"secondary"/"tertiary"/"error" → main color
 //   resolveOnColorKey(key)        - Map to corresponding "on" color
 //   resolveColorKeyOptional(key)  - Same but returns "transparent" for unknown keys
+//   resolveTokenColor(key)        - Map a semantic color token name to its MD3 color
 //   adaptiveOpacity(baseOpacity)  - Adjust opacity for dark/light + performance mode
 //   smartAlpha(baseColor)        - Alpha with translucency toggle + performance mode
 //   scheduleExternalColorReload() - Debounced reload from colors.json watcher
@@ -584,6 +585,73 @@ Singleton {
       return root.mError;
     default:
       return "transparent";
+    }
+  }
+
+  /** Resolve a semantic token name to the active shell color.
+  *  Used by components that expose theme colors through settings instead of binding
+  *  directly to a token. Unknown keys fall back to mSurface.
+  *  @param key - Token name, e.g. "surface", "onSurface", "primaryContainer"
+  *  @returns The active MD3 color for that token */
+  function resolveTokenColor(key) // Map semantic token key → active shell color
+  {
+    switch (key) {
+    case "primary":
+      return root.mPrimary;
+    case "onPrimary":
+      return root.mOnPrimary;
+    case "primaryContainer":
+      return root.mPrimaryContainer;
+    case "onPrimaryContainer":
+      return root.mOnPrimaryContainer;
+    case "secondary":
+      return root.mSecondary;
+    case "onSecondary":
+      return root.mOnSecondary;
+    case "secondaryContainer":
+      return root.mSecondaryContainer;
+    case "onSecondaryContainer":
+      return root.mOnSecondaryContainer;
+    case "tertiary":
+      return root.mTertiary;
+    case "onTertiary":
+      return root.mOnTertiary;
+    case "tertiaryContainer":
+      return root.mTertiaryContainer;
+    case "onTertiaryContainer":
+      return root.mOnTertiaryContainer;
+    case "error":
+      return root.mError;
+    case "onError":
+      return root.mOnError;
+    case "errorContainer":
+      return root.mErrorContainer;
+    case "onErrorContainer":
+      return root.mOnErrorContainer;
+    case "surface":
+      return root.mSurface;
+    case "onSurface":
+      return root.mOnSurface;
+    case "surfaceVariant":
+      return root.mSurfaceVariant;
+    case "onSurfaceVariant":
+      return root.mOnSurfaceVariant;
+    case "surfaceContainerLow":
+      return root.mSurfaceContainerLow;
+    case "surfaceContainer":
+      return root.mSurfaceContainer;
+    case "surfaceContainerHigh":
+      return root.mSurfaceContainerHigh;
+    case "background":
+      return root.mBackground;
+    case "onBackground":
+      return root.mOnBackground;
+    case "outline":
+      return root.mOutline;
+    case "outlineVariant":
+      return root.mOutlineVariant;
+    default:
+      return root.mSurface;
     }
   }
 

@@ -1,8 +1,8 @@
 // File: Modules/LockScreen/LockScreenPanel.qml
 // =============================================================================
-// Island lock screen UI — a small one-line password pill with custom character
-// rendering, icon-only session actions (logout, reboot, shutdown), and a
-// compact status readout (battery, keyboard layout, Caps Lock).
+// Flat typographic lock screen input — a compact rectangular password field
+// with custom character rendering, square session actions (logout, reboot,
+// shutdown), and a compact status readout (battery, keyboard layout, Caps Lock).
 // Supports auto-unlock on trusted input.
 //
 // Functions:
@@ -14,6 +14,8 @@
 // Properties:
 //   lockControl               - Required lock state controller
 //   passwordInput             - Required TextInput for password entry
+//   headerComponent           - Clock/date item used to position the password field
+//   passwordBottomY           - Absolute Y of the password field's bottom edge
 //   timerDuration             - Countdown duration from settings
 //   timeRemaining             - Seconds left on the active countdown
 //   animationsEnabled         - Whether smooth cursor animations are active
@@ -36,6 +38,20 @@ Item {
   required property var batteryIndicator
   required property var keyboardLayout
   required property TextInput passwordInput
+
+  // Set by LockScreen.qml so the password field sits directly below the clock/date.
+  property var headerComponent: null
+
+  readonly property alias passwordContainer: passwordInputContainer
+
+  // Absolute Y of the password field's bottom edge, relative to this surface.
+  // The status notices live one level up in LockScreen.qml, so they use this
+  // number instead of anchoring across component boundaries.
+  readonly property real passwordBottomY: bottomContainer.y + bottomContainer.height
+
+  readonly property color backgroundColor: Color.resolveTokenColor(Settings.data.lockScreen.backgroundColorKey)
+  readonly property color foregroundColor: Color.resolveTokenColor(Settings.data.lockScreen.foregroundColorKey)
+  readonly property color errorColor: Color.mError
 
   // Whether to enable lock screen animations (smooth cursor blink).
   // Defaults to false to reduce GPU usage.  Set Settings.data.general.lockScreenAnimations = true to restore.
@@ -146,22 +162,23 @@ Item {
         visibleCount++;
 
       if (visibleCount >= 3) {
-        return 280;
+        return Math.round(280 * Style.uiScaleRatio);
       } else if (visibleCount === 2) {
-        return 200;
+        return Math.round(200 * Style.uiScaleRatio);
       } else if (visibleCount === 1) {
-        return 120;
+        return Math.round(120 * Style.uiScaleRatio);
       } else {
         return 0;
       }
     }
-    height: 40
+    height: Math.round(40 * Style.uiScaleRatio)
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: 96 + (Settings.data.general.compactLockScreen ? 116 : 220)
-    topLeftRadius: Style.radiusL
-    topRightRadius: Style.radiusL
-    color: Look.surface
+    anchors.bottomMargin: (Settings.data.general.showSessionButtonsOnLockScreen ? 86 : 28) * Style.uiScaleRatio
+    radius: 0
+    color: root.backgroundColor
+    border.color: Color.mOutline
+    border.width: Style.borderS
     visible: Settings.data.general.compactLockScreen && (batteryIndicator.isReady || keyboardLayout.currentLayout !== "Unknown" || LockKeysService.capsLockOn)
 
     RowLayout {
@@ -177,12 +194,12 @@ Item {
         NIcon {
           icon: batteryIndicator.icon
           pointSize: Style.fontSizeM
-          color: batteryIndicator.charging ? Color.mPrimary : Color.mOnSurfaceVariant
+          color: batteryIndicator.charging ? Color.mPrimary : root.foregroundColor
         }
 
         NText {
           text: Math.round(batteryIndicator.percent) + "%"
-          color: Color.mOnSurfaceVariant
+          color: root.foregroundColor
           pointSize: Style.fontSizeM
         }
       }
@@ -195,12 +212,12 @@ Item {
         NIcon {
           icon: "keyboard"
           pointSize: Style.fontSizeM
-          color: Color.mOnSurfaceVariant
+          color: root.foregroundColor
         }
 
         NText {
           text: keyboardLayout.currentLayout
-          color: Color.mOnSurfaceVariant
+          color: root.foregroundColor
           pointSize: Style.fontSizeM
           elide: Text.ElideRight
         }
@@ -214,12 +231,12 @@ Item {
         NIcon {
           icon: "lock"
           pointSize: Style.fontSizeM
-          color: LockKeysService.capsLockOn ? Color.mPrimary : Qt.alpha(Color.mOnSurfaceVariant, 0.5)
+          color: LockKeysService.capsLockOn ? Color.mPrimary : Qt.alpha(root.foregroundColor, 0.5)
         }
 
         NText {
           text: "Caps Lock"
-          color: LockKeysService.capsLockOn ? Color.mOnSurfaceVariant : Qt.alpha(Color.mOnSurfaceVariant, 0.65)
+          color: LockKeysService.capsLockOn ? root.foregroundColor : Qt.alpha(root.foregroundColor, 0.65)
           pointSize: Style.fontSizeM
           elide: Text.ElideRight
         }
@@ -227,35 +244,26 @@ Item {
     }
   }
 
-  // Bottom container with weather, password input and controls
+  // Centered password field, positioned directly under the clock and date.
   Rectangle {
     id: bottomContainer
 
-    // Support for removing the session/power buttons at the bottom.
-    readonly property int deltaY: Settings.data.general.showSessionButtonsOnLockScreen ? 0 : (Settings.data.general.compactLockScreen ? 36 : 48) + 14
+    readonly property real headerGap: Math.round(18 * Style.uiScaleRatio)
 
     anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: parent.bottom
-    anchors.bottomMargin: 100 + bottomContainer.deltaY
-    radius: Style.radiusL
-    // Island: the original card is gone — only the small pill (plus the
-    // optional icon actions) floats on the wash
+    // A numeric Y follows the header without an illegal cross-component anchor.
+    y: root.headerComponent ? root.headerComponent.y + root.headerComponent.height + headerGap : Math.round(root.height * 0.55)
+    radius: 0
     color: "transparent"
 
-    // Island: wrap just the pill (plus icon actions when enabled).
-    // Pill row: 14 + 52 + 18; actions row: 18 + 48 (36 compact) + 14.
-    height: {
-      if (!Settings.data.general.showSessionButtonsOnLockScreen)
-        return 14 + 52 + 14;
-      return Settings.data.general.compactLockScreen ? 14 + 52 + 18 + 36 + 14 : 14 + 52 + 18 + 48 + 14;
-    }
-
-    width: 560
+    // Compact input box: 12px padding + 44px field + 12px padding.
+    height: Math.round(68 * Style.uiScaleRatio)
+    width: Math.round(316 * Style.uiScaleRatio)
 
     ColumnLayout {
       anchors.fill: parent
-      anchors.margins: 14
-      spacing: Style.marginL
+      anchors.margins: Math.round(12 * Style.uiScaleRatio)
+      spacing: 0
 
       // Password input
       RowLayout {
@@ -270,54 +278,55 @@ Item {
         Rectangle {
           id: passwordInputContainer
 
-          // Island failure state for the armed-red border + shake
-          readonly property bool islandShowFailure: root.lockControl ? root.lockControl.showFailure : false
-          onIslandShowFailureChanged: {
-            if (islandShowFailure)
-              islandShakeAnim.restart();
+          readonly property bool authFailed: root.lockControl ? root.lockControl.showFailure : false
+          readonly property int visualMaxWidth: Math.round(190 * Style.uiScaleRatio)
+
+          onAuthFailedChanged: {
+            if (authFailed)
+              shakeAnim.restart();
           }
 
-          // Island: small one-line pill
+          // Small rectangular desktop-style input box.
           Layout.fillWidth: false
-          Layout.preferredWidth: 260
-          Layout.preferredHeight: 52
-          radius: 26
-          color: Look.surface
-          border.color: islandShowFailure ? Look.statusBad : (passwordInput.activeFocus ? Color.mPrimary : Look.border)
-          border.width: passwordInput.activeFocus ? 2 : 1
+          Layout.preferredWidth: Math.round(280 * Style.uiScaleRatio)
+          Layout.preferredHeight: Math.round(44 * Style.uiScaleRatio)
+          radius: 0
+          color: root.backgroundColor
+          border.color: authFailed ? root.errorColor : (passwordInput.activeFocus ? Color.mPrimary : Color.mOutline)
+          border.width: passwordInput.activeFocus ? Style.borderM : Style.borderS
 
-          // Island: shake the pill on wrong-password feedback
+          // Shake the input on wrong-password feedback.
           transform: Translate {
-            id: islandShake
+            id: shake
             x: 0
           }
 
           SequentialAnimation {
-            id: islandShakeAnim
+            id: shakeAnim
             running: false
             NumberAnimation {
-              target: islandShake
+              target: shake
               property: "x"
-              to: Look.shakeAmplitude
-              duration: Look.shakeInterval
+              to: 8
+              duration: 50
             }
             NumberAnimation {
-              target: islandShake
+              target: shake
               property: "x"
-              to: -Look.shakeAmplitude
-              duration: Look.shakeInterval
+              to: -8
+              duration: 50
             }
             NumberAnimation {
-              target: islandShake
+              target: shake
               property: "x"
-              to: Look.shakeAmplitude
-              duration: Look.shakeInterval
+              to: 8
+              duration: 50
             }
             NumberAnimation {
-              target: islandShake
+              target: shake
               property: "x"
               to: 0
-              duration: Look.shakeInterval
+              duration: 50
             }
           }
 
@@ -349,7 +358,7 @@ Item {
               Rectangle {
                 width: 2
                 height: 20
-                color: Look.ink
+                color: root.foregroundColor
                 visible: passwordInput.activeFocus && passwordInput.text.length === 0
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -380,7 +389,7 @@ Item {
               Item {
                 id: passwordVisualHost
                 height: 20
-                width: passwordInputContainer.passwordVisible ? Math.min(visiblePasswordPlainText.implicitWidth, 550) : Math.min(passwordDisplayContent.width, 550)
+                width: passwordInputContainer.passwordVisible ? Math.min(visiblePasswordPlainText.implicitWidth, passwordInputContainer.visualMaxWidth) : Math.min(passwordDisplayContent.width, passwordInputContainer.visualMaxWidth)
                 anchors.verticalCenter: parent.verticalCenter
 
                 readonly property real caretVisualX: {
@@ -399,7 +408,7 @@ Item {
 
                 // Password dots display with selection support
                 Item {
-                  width: Math.min(passwordDisplayContent.width, 550)
+                  width: Math.min(passwordDisplayContent.width, passwordInputContainer.visualMaxWidth)
                   height: 20
                   visible: passwordInput.text.length > 0 && !passwordInputContainer.passwordVisible
                   anchors.left: parent.left
@@ -442,7 +451,7 @@ Item {
 
                         icon: drawCustomChar ? iconRepeater.passwordChars[index % iconRepeater.passwordChars.length] : "circle-filled"
                         pointSize: Style.fontSizeL
-                        color: isSelected ? Color.mPrimary : Look.ink
+                        color: isSelected ? Color.mPrimary : root.foregroundColor
                         opacity: 1.0
                         scale: animationsEnabled ? 0.5 : 1
                         ParallelAnimation {
@@ -523,13 +532,13 @@ Item {
                 NText {
                   id: visiblePasswordPlainText
                   text: passwordInput.text
-                  color: Color.mPrimary
+                  color: root.foregroundColor
                   pointSize: Style.fontSizeM
                   visible: passwordInput.text.length > 0 && passwordInputContainer.passwordVisible
                   anchors.left: parent.left
                   anchors.verticalCenter: parent.verticalCenter
                   elide: Text.ElideRight
-                  width: Math.min(implicitWidth, 550)
+                  width: Math.min(implicitWidth, passwordInputContainer.visualMaxWidth)
                 }
 
                 FontMetrics {
@@ -541,7 +550,7 @@ Item {
                   width: 2
                   height: 20
                   x: passwordVisualHost.caretVisualX
-                  color: Look.ink
+                  color: root.foregroundColor
                   // Hide the cursor when text is selected
                   visible: passwordInput.activeFocus && passwordInput.text.length > 0 && passwordInput.selectionStart === passwordInput.selectionEnd
                   anchors.verticalCenter: parent.verticalCenter
@@ -577,18 +586,18 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            width: 36
-            height: 36
-            radius: Math.min(Style.iRadiusL, width / 2)
-            color: eyeButtonArea.containsMouse ? Look.surfaceHover : "transparent"
+            width: Math.round(32 * Style.uiScaleRatio)
+            height: width
+            radius: 0
+            color: eyeButtonArea.containsMouse ? Color.mSurfaceVariant : "transparent"
             visible: passwordInput.text.length > 0
-            enabled: !lockContext || !lockContext.unlockInProgress
+            enabled: !root.lockControl || !root.lockControl.unlockInProgress
 
             NIcon {
               anchors.centerIn: parent
               icon: parent.parent.passwordVisible ? "eye-off" : "eye"
               pointSize: Style.fontSizeM
-              color: eyeButtonArea.containsMouse ? Color.mPrimary : Look.ink
+              color: eyeButtonArea.containsMouse ? Color.mPrimary : root.foregroundColor
 
               Behavior on color {
                 ColorAnimation {
@@ -627,75 +636,82 @@ Item {
           Layout.fillWidth: true
         }
       }
+    }
+  }
 
-      // Session control actions (icon buttons)
-      RowLayout {
-        id: sessionButtonRow
-        Layout.fillWidth: true
-        Layout.preferredHeight: Settings.data.general.compactLockScreen ? 36 : 48
-        Layout.alignment: Qt.AlignHCenter
-        spacing: Style.marginM
-        visible: Settings.data.general.showSessionButtonsOnLockScreen
+  // Existing session actions stay available, but sit at the screen edge so the
+  // clock/date/password composition remains the only centered content.
+  RowLayout {
+    id: sessionButtonRow
 
-        readonly property real buttonsSize: Settings.data.general.compactLockScreen ? 36 : 48
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: Math.round(24 * Style.uiScaleRatio)
+    spacing: Style.marginM
+    visible: Settings.data.general.showSessionButtonsOnLockScreen
 
-        NIconButton {
-          icon: "logout"
-          tooltipText: "Logout"
-          baseSize: sessionButtonRow.buttonsSize
-          colorBg: Look.surface
-          colorBgHover: Look.surfaceHover
-          colorFg: Look.ink
-          colorFgHover: Look.ink
-          onClicked: startTimer("logout")
-        }
+    readonly property real buttonsSize: Settings.data.general.compactLockScreen ? 30 : 36
 
-        NIconButton {
-          icon: "suspend"
-          tooltipText: "Suspend"
-          baseSize: sessionButtonRow.buttonsSize
-          colorBg: Look.surface
-          colorBgHover: Look.surfaceHover
-          colorFg: Look.ink
-          colorFgHover: Look.ink
-          onClicked: startTimer("suspend")
-        }
+    NIconButton {
+      icon: "logout"
+      tooltipText: "Logout"
+      baseSize: sessionButtonRow.buttonsSize
+      customRadius: 0
+      colorBg: root.backgroundColor
+      colorBgHover: Color.mSurfaceVariant
+      colorFg: root.foregroundColor
+      colorFgHover: root.foregroundColor
+      onClicked: startTimer("logout")
+    }
 
-        NIconButton {
-          icon: "hibernate"
-          tooltipText: "Hibernate"
-          visible: Settings.data.general.showHibernateOnLockScreen
-          baseSize: sessionButtonRow.buttonsSize
-          colorBg: Look.surface
-          colorBgHover: Look.surfaceHover
-          colorFg: Look.ink
-          colorFgHover: Look.ink
-          onClicked: startTimer("hibernate")
-        }
+    NIconButton {
+      icon: "suspend"
+      tooltipText: "Suspend"
+      baseSize: sessionButtonRow.buttonsSize
+      customRadius: 0
+      colorBg: root.backgroundColor
+      colorBgHover: Color.mSurfaceVariant
+      colorFg: root.foregroundColor
+      colorFgHover: root.foregroundColor
+      onClicked: startTimer("suspend")
+    }
 
-        NIconButton {
-          icon: "reboot"
-          tooltipText: "Reboot"
-          baseSize: sessionButtonRow.buttonsSize
-          colorBg: Look.surface
-          colorBgHover: Look.surfaceHover
-          colorFg: Look.ink
-          colorFgHover: Look.ink
-          onClicked: startTimer("reboot")
-        }
+    NIconButton {
+      icon: "hibernate"
+      tooltipText: "Hibernate"
+      visible: Settings.data.general.showHibernateOnLockScreen
+      baseSize: sessionButtonRow.buttonsSize
+      customRadius: 0
+      colorBg: root.backgroundColor
+      colorBgHover: Color.mSurfaceVariant
+      colorFg: root.foregroundColor
+      colorFgHover: root.foregroundColor
+      onClicked: startTimer("hibernate")
+    }
 
-        NIconButton {
-          icon: "shutdown"
-          tooltipText: "Shutdown"
-          baseSize: sessionButtonRow.buttonsSize
-          // Armed-red: shutdown carries the destructive accent
-          colorBg: Look.statusBad
-          colorBgHover: Qt.alpha(Look.statusBad, 0.85)
-          colorFg: Look.ink
-          colorFgHover: Look.ink
-          onClicked: startTimer("shutdown")
-        }
-      }
+    NIconButton {
+      icon: "reboot"
+      tooltipText: "Reboot"
+      baseSize: sessionButtonRow.buttonsSize
+      customRadius: 0
+      colorBg: root.backgroundColor
+      colorBgHover: Color.mSurfaceVariant
+      colorFg: root.foregroundColor
+      colorFgHover: root.foregroundColor
+      onClicked: startTimer("reboot")
+    }
+
+    NIconButton {
+      icon: "shutdown"
+      tooltipText: "Shutdown"
+      baseSize: sessionButtonRow.buttonsSize
+      customRadius: 0
+      // Error token stays theme-driven for the destructive action.
+      colorBg: root.errorColor
+      colorBgHover: Qt.alpha(root.errorColor, 0.85)
+      colorFg: root.foregroundColor
+      colorFgHover: root.foregroundColor
+      onClicked: startTimer("shutdown")
     }
   }
 }

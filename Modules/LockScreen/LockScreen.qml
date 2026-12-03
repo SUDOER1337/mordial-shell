@@ -119,7 +119,7 @@ Loader {
                 property string currentLayout: KeyboardLayoutService.currentLayout
               }
 
-              // Background with wallpaper, gradient, and screen corners
+              // Flat theme-colored background
               LockScreenBackground {
                 id: backgroundComponent
                 screen: lockSurface.screen
@@ -142,22 +142,25 @@ Loader {
                   }
                 }
 
-                // Header with avatar, welcome, time, date
+                // Asymmetric clock and date, centered with optional vertical offset.
                 LockScreenHeader {
                   id: headerComponent
+
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  anchors.verticalCenter: parent.verticalCenter
+                  anchors.verticalCenterOffset: Settings.data.lockScreen.verticalOffset * Style.uiScaleRatio
                 }
 
                 // Info notification
                 Rectangle {
                   width: infoRowLayout.implicitWidth + Style.marginXL * 1.5
-                  height: 50
+                  height: 40
                   anchors.horizontalCenter: parent.horizontalCenter
-                  anchors.bottom: parent.bottom
-                  anchors.bottomMargin: (Settings.data.general.compactLockScreen ? 280 : 360) * Style.uiScaleRatio
-                  radius: Style.radiusL
-                  color: Look.surface
-                  border.color: Look.hairline
-                  border.width: 1
+                  y: panelComponent.passwordBottomY + Style.marginM
+                  radius: 0
+                  color: Color.resolveTokenColor(Settings.data.lockScreen.backgroundColorKey)
+                  border.color: Color.mOutline
+                  border.width: Style.borderS
                   visible: lockContext.showInfo && lockContext.infoMessage && !panelComponent.timerActive
                   opacity: visible ? 1.0 : 0.0
 
@@ -169,12 +172,12 @@ Loader {
                     NIcon {
                       icon: "circle-key"
                       pointSize: Style.fontSizeXL
-                      color: Look.ink
+                      color: Color.resolveTokenColor(Settings.data.lockScreen.foregroundColorKey)
                     }
 
                     NText {
                       text: lockContext.infoMessage
-                      color: Look.ink
+                      color: Color.resolveTokenColor(Settings.data.lockScreen.foregroundColorKey)
                       pointSize: Style.fontSizeL
                       horizontalAlignment: Text.AlignHCenter
                     }
@@ -191,14 +194,13 @@ Loader {
                 // Error notification
                 Rectangle {
                   width: errorRowLayout.implicitWidth + Style.marginXL * 1.5
-                  height: 50
+                  height: 40
                   anchors.horizontalCenter: parent.horizontalCenter
-                  anchors.bottom: parent.bottom
-                  anchors.bottomMargin: (Settings.data.general.compactLockScreen ? 280 : 360) * Style.uiScaleRatio
-                  radius: Style.radiusL
-                  color: Look.surface
-                  border.color: Look.statusBad
-                  border.width: 1
+                  y: panelComponent.passwordBottomY + Style.marginM
+                  radius: 0
+                  color: Color.resolveTokenColor(Settings.data.lockScreen.backgroundColorKey)
+                  border.color: Color.mError
+                  border.width: Style.borderS
                   visible: lockContext.showFailure && lockContext.errorMessage && !panelComponent.timerActive
                   opacity: visible ? 1.0 : 0.0
 
@@ -210,12 +212,12 @@ Loader {
                     NIcon {
                       icon: "alert-circle"
                       pointSize: Style.fontSizeXL
-                      color: Look.statusBad
+                      color: Color.mError
                     }
 
                     NText {
                       text: lockContext.errorMessage || "Authentication failed"
-                      color: Look.statusBad
+                      color: Color.mError
                       pointSize: Style.fontSizeL
                       horizontalAlignment: Text.AlignHCenter
                     }
@@ -232,14 +234,13 @@ Loader {
                 // Countdown notification
                 Rectangle {
                   width: countdownRowLayout.implicitWidth + Style.marginXL * 1.5
-                  height: 50
+                  height: 40
                   anchors.horizontalCenter: parent.horizontalCenter
-                  anchors.bottom: parent.bottom
-                  anchors.bottomMargin: (Settings.data.general.compactLockScreen ? 280 : 360) * Style.uiScaleRatio
-                  radius: Style.radiusL
-                  color: Look.surface
-                  border.color: Look.hairline
-                  border.width: 1
+                  y: panelComponent.passwordBottomY + Style.marginM
+                  radius: 0
+                  color: Color.resolveTokenColor(Settings.data.lockScreen.backgroundColorKey)
+                  border.color: Color.mOutline
+                  border.width: Style.borderS
                   visible: panelComponent.timerActive
                   opacity: visible ? 1.0 : 0.0
 
@@ -252,12 +253,12 @@ Loader {
                     NIcon {
                       icon: "clock"
                       pointSize: Style.fontSizeXL
-                      color: Look.ink
+                      color: Color.resolveTokenColor(Settings.data.lockScreen.foregroundColorKey)
                     }
 
                     NText {
                       text: panelComponent.pendingAction + " in " + panelComponent.timeRemaining + " seconds..."
-                      color: Look.ink
+                      color: Color.resolveTokenColor(Settings.data.lockScreen.foregroundColorKey)
                       pointSize: Style.fontSizeL
                       horizontalAlignment: Text.AlignHCenter
                       font.weight: Style.fontWeightBold
@@ -271,6 +272,7 @@ Loader {
                       icon: "x"
                       tooltipText: "Cancel timer"
                       baseSize: 32
+                      customRadius: 0
                       colorBg: Color.mPrimaryContainer
                       colorFg: Color.mPrimary
                       colorBgHover: Color.mPrimary
@@ -323,13 +325,14 @@ Loader {
                   Component.onCompleted: forceActiveFocus()
                 }
 
-                // Main panel with password, weather, media, session controls
+                // Existing password panel, positioned under the new clock/date composition.
                 LockScreenPanel {
                   id: panelComponent
                   lockControl: lockContext
                   batteryIndicator: batteryIndicator
                   keyboardLayout: keyboardLayout
                   passwordInput: passwordInput
+                  headerComponent: headerComponent
                 }
               }
             }
@@ -338,10 +341,10 @@ Loader {
           Component {
             id: blackScreenComponent
 
-            // Black surface for disabled monitors — still captures keyboard for password entry
+            // Flat themed surface for disabled monitors — still captures keyboard for password entry
             Rectangle {
               anchors.fill: parent
-              color: "black"
+              color: Color.resolveTokenColor(Settings.data.lockScreen.backgroundColorKey)
 
               TextInput {
                 id: blackScreenPasswordInput

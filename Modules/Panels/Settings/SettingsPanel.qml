@@ -13,7 +13,7 @@ SmartPanel {
   // Tabs enumeration, order is NOT relevant
   enum Tab {
     About,
-    AIChat,
+    AgentsChat,
     Audio,
     Bar,
     ColorScheme,

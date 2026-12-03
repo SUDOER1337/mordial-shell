@@ -29,7 +29,7 @@ Item {
     },
     {
       icon: "sparkles",
-      label: "dashboard.aiChat"
+      label: "dashboard.agentsChat"
     },
     {
       icon: "settings-wallpaper-selector",

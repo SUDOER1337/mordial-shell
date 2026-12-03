@@ -1,5 +1,5 @@
 /*
-* AI Chat settings view for the Dashboard.
+* Agents Chat settings view for the Dashboard.
 * The chat view (bubbles + input) is swapped out for this in place, so the
 * settings stay on the dashboard instead of opening the Settings panel.
 * Adapted from unified-ai-panel plugin
@@ -58,7 +58,7 @@ Item {
 
       NText {
         Layout.fillWidth: true
-        text: "AI Chat Settings"
+        text: "Agents Chat Settings"
         color: Color.mOnSurface
         pointSize: Style.fontSizeM
         font.weight: Font.Bold
@@ -92,7 +92,7 @@ Item {
       Loader {
         id: settingsLoader
         width: scrollView.availableWidth
-        source: "AIChatSettings.qml"
+        source: "AgentsChatSettings.qml"
 
         onLoaded: {
           if (item) {

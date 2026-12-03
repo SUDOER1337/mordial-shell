@@ -1,11 +1,11 @@
-// File: Modules/Panels/Dashboard/Pages/AIChat/ProviderSettingsSlot.qml
+// File: Modules/Panels/Dashboard/Pages/AgentsChat/ProviderSettingsSlot.qml
 // =============================================================================
-// Settings block for one AI provider: enable toggle, base URL, connection
-// test, model picker, temperature and system prompt. Rendered by AIChatSettings
+// Settings block for one Agents Chat provider: enable toggle, base URL, connection
+// test, model picker, temperature and system prompt. Rendered by AgentsChatSettings
 // for every entry in the provider registry, so adding a provider does not mean
 // copy-pasting another settings section.
 //
-// The model list comes from the live ProviderSlot owned by AIChatMain. A
+// The model list comes from the live ProviderSlot owned by AgentsChatMain. A
 // disabled provider has no slot (that is the point of the toggle), so its model
 // picker only shows the stored value until the provider is enabled.
 //
@@ -44,11 +44,11 @@ ColumnLayout {
   readonly property bool canAutoStart: autoStartCommand.length > 0
 
   // === Local edit state (seeded from Settings, written back on a debounce) ===
-  property bool editEnabled: Settings.data.aiChat?.[providerKey]?.enabled === true
-  property string editBaseUrl: Settings.data.aiChat?.[providerKey]?.baseUrl || ProviderLogic.defaultBaseUrl(providerKey)
-  property string editModel: Settings.data.aiChat?.[providerKey]?.model || ""
-  property real editTemperature: Settings.data.aiChat?.[providerKey]?.temperature ?? 0.7
-  property string editSystemPrompt: Settings.data.aiChat?.[providerKey]?.systemPrompt || ProviderLogic.DEFAULT_SYSTEM_PROMPT
+  property bool editEnabled: Settings.data.agentsChat?.[providerKey]?.enabled === true
+  property string editBaseUrl: Settings.data.agentsChat?.[providerKey]?.baseUrl || ProviderLogic.defaultBaseUrl(providerKey)
+  property string editModel: Settings.data.agentsChat?.[providerKey]?.model || ""
+  property real editTemperature: Settings.data.agentsChat?.[providerKey]?.temperature ?? 0.7
+  property string editSystemPrompt: Settings.data.agentsChat?.[providerKey]?.systemPrompt || ProviderLogic.DEFAULT_SYSTEM_PROMPT
 
   // === Live slot (null while the provider is disabled) ===
   readonly property var slot: {
@@ -302,16 +302,16 @@ ColumnLayout {
 
   /** Persist this provider's settings section (only when it was edited). */
   function saveSettings() {
-    if (!root._dirty || !Settings.data.aiChat) {
+    if (!root._dirty || !Settings.data.agentsChat) {
       return;
     }
     root._dirty = false;
 
-    if (!Settings.data.aiChat[root.providerKey]) {
-      Settings.data.aiChat[root.providerKey] = {};
+    if (!Settings.data.agentsChat[root.providerKey]) {
+      Settings.data.agentsChat[root.providerKey] = {};
     }
 
-    var section = Settings.data.aiChat[root.providerKey];
+    var section = Settings.data.agentsChat[root.providerKey];
     section.enabled = root.editEnabled;
     section.baseUrl = root.editBaseUrl;
     section.model = root.editModel;
@@ -363,7 +363,9 @@ ColumnLayout {
       return;
     }
 
-    root.testModels = result.models.map(function (entry) { return entry.name; });
+    root.testModels = result.models.map(function (entry) {
+      return entry.name;
+    });
     root.testStatus = "Connected. Found " + result.models.length + " model(s).";
     root.testSuccess = true;
   }

@@ -48,7 +48,7 @@ Singleton {
   - Default cache directory: ~/.cache/mordial
   */
   readonly property alias data: adapter  // Used to access via Settings.data.xxx.yyy
-  readonly property int settingsVersion: 63
+  readonly property int settingsVersion: 65
   property bool isDebug: Quickshell.env("MORDIAL_DEBUG") === "1"
   readonly property string shellName: "mordial"
   readonly property string configDir: ensureTrailingSlash(Quickshell.env("MORDIAL_CONFIG_DIR") || (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/" + shellName + "/")
@@ -370,6 +370,21 @@ Singleton {
       }
       property bool reverseScroll: false
       property bool smoothScrollEnabled: true
+    }
+
+    // lockScreen: flat typographic lock screen composition. Clock and date
+    // typography are deliberately independent — changing one never changes the other.
+    property JsonObject lockScreen: JsonObject {
+      property string clockFontFamily: ""
+      property string dateFontFamily: ""
+      property int clockFontSize: 96
+      property int dateFontSize: 20
+      property int clockFontWeight: 700
+      property int dateFontWeight: 600
+      property int clockDateSpacing: 18
+      property int verticalOffset: 0
+      property string backgroundColorKey: "surface"
+      property string foregroundColorKey: "onSurface"
     }
 
     // ui
@@ -847,11 +862,11 @@ Singleton {
       // Format: [{ "name": "DP-1", "widgets": [...] }, { "name": "HDMI-1", "widgets": [...] }]
     }
 
-    // AI chat
+    // Agents Chat
     // `enabled` gates whether a provider is instantiated at all: a disabled
     // provider has no model-list poller and no chat process. Fresh installs
     // start with llama.cpp only (see migrateRawSettings for upgrades).
-    property JsonObject aiChat: JsonObject {
+    property JsonObject agentsChat: JsonObject {
       property string activeProvider: "llama"
       property int maxHistoryLength: 100
       property JsonObject ollama: JsonObject {
@@ -1296,11 +1311,11 @@ Singleton {
       Logger.i("Settings", "Removed malformed 'islandLook' settings section");
     }
 
-    // v62: aiChat.llama section added for llama.cpp (llama-server). This is a
+    // v62: agentsChat.llama section added for llama.cpp (llama-server). This is a
     // new section only, so no key rename is required — the typed adapter fills
     // missing keys from its declared defaults on load.
 
-    // v63: per-provider `enabled` flags for AI Chat. Fresh installs use the
+    // v63: per-provider `enabled` flags for Agents Chat. Fresh installs use the
     // typed defaults (llama.cpp only). A legacy settings file has no flags at
     // all, so every provider the owner actually configured is enabled once and
     // written back; from then on the user's explicit choice is respected (a
@@ -1318,24 +1333,58 @@ Singleton {
         for (const key of providerKeys) {
           const section = raw.aiChat[key];
           if (!section || typeof section !== "object") {
-            adapter.aiChat[key].enabled = false;
+            adapter.agentsChat[key].enabled = false;
             continue;
           }
           // A section that exists but was never used only holds the generated
           // defaults: no model, default URL. Those must not start polling.
           const hasModel = typeof section.model === "string" && section.model.trim() !== "";
           const hasCustomUrl = typeof section.baseUrl === "string" && section.baseUrl.trim() !== "" && section.baseUrl.trim() !== defaultUrls[key];
-          adapter.aiChat[key].enabled = hasModel || hasCustomUrl;
+          adapter.agentsChat[key].enabled = hasModel || hasCustomUrl;
         }
 
         // A legacy file that never configured a provider gets the new
         // llama.cpp default, so an upgrade still leaves a usable chat.
-        const enabledKeys = providerKeys.filter(key => adapter.aiChat[key].enabled);
+        const enabledKeys = providerKeys.filter(key => adapter.agentsChat[key].enabled);
         if (enabledKeys.length === 0) {
-          adapter.aiChat.llama.enabled = true;
-          Logger.i("Settings", "Enabled AI Chat provider 'llama' (no provider was configured)");
+          adapter.agentsChat.llama.enabled = true;
+          Logger.i("Settings", "Enabled Agents Chat provider 'llama' (no provider was configured)");
         }
       }
+    }
+
+    // v64: rename aiChat -> agentsChat. The typed adapter loaded the old raw
+    // key, so copy its values into the new section before they are persisted.
+    // Gated on the old key to stay idempotent on an already-migrated file.
+    if (raw.aiChat && typeof raw.aiChat === "object" && !raw.agentsChat) {
+      const oldChat = raw.aiChat;
+      if (oldChat.activeProvider !== undefined)
+        adapter.agentsChat.activeProvider = oldChat.activeProvider;
+      if (oldChat.maxHistoryLength !== undefined)
+        adapter.agentsChat.maxHistoryLength = oldChat.maxHistoryLength;
+      for (const key of ["ollama", "lmstudio", "llama"]) {
+        const section = oldChat[key];
+        if (!section || typeof section !== "object")
+          continue;
+        for (const field of ["enabled", "baseUrl", "model", "temperature", "systemPrompt"]) {
+          if (section[field] !== undefined)
+            adapter.agentsChat[key][field] = section[field];
+        }
+      }
+      if (oldChat.internetSearch && typeof oldChat.internetSearch === "object") {
+        for (const field of ["enabled", "provider", "maxResults", "searxngUrl", "searxngJsonMode", "followUpRephrase"]) {
+          if (oldChat.internetSearch[field] !== undefined)
+            adapter.agentsChat.internetSearch[field] = oldChat.internetSearch[field];
+        }
+      }
+      Logger.i("Settings", "Migrated 'aiChat' settings section to 'agentsChat'");
+    }
+
+    // v65: lockScreen section added for the flat typographic lock screen.
+    // Additive only — the typed adapter fills missing keys from defaults.
+    if (raw.lockScreen && typeof raw.lockScreen !== "object") {
+      delete raw.lockScreen;
+      Logger.i("Settings", "Removed malformed 'lockScreen' settings section");
     }
   }
 

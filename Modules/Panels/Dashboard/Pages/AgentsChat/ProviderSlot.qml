@@ -1,7 +1,7 @@
-// File: Modules/Panels/Dashboard/Pages/AIChat/ProviderSlot.qml
+// File: Modules/Panels/Dashboard/Pages/AgentsChat/ProviderSlot.qml
 // =============================================================================
-// One live AI provider: model discovery, streaming chat request, and the
-// provider-specific error handling. Created lazily by AIChatMain's Instantiator
+// One live Agents Chat provider: model discovery, streaming chat request, and the
+// provider-specific error handling. Created lazily by AgentsChatMain's Instantiator
 // for every *enabled* provider, so a disabled provider costs nothing at all
 // (no processes, no timers, no polling).
 //
@@ -40,7 +40,7 @@ import qs.Services.UI
 Scope {
   id: root
 
-  // === Identity & configuration (bound by AIChatMain) ===
+  // === Identity & configuration (bound by AgentsChatMain) ===
   required property string providerKey
   property bool isActive: false
   property string baseUrl: ""
@@ -156,7 +156,7 @@ Scope {
     var result = ProviderLogic.parseModels(providerKey, text);
     if (result.error) {
       modelLoadError = result.error;
-      Logger.e("AIChat", label + ": failed to load models: " + result.error);
+      Logger.e("AgentsChat", label + ": failed to load models: " + result.error);
       return;
     }
 
@@ -164,7 +164,7 @@ Scope {
       return entry.name;
     });
     modelLoadError = "";
-    Logger.i("AIChat", label + ": loaded " + availableModels.length + " models");
+    Logger.i("AgentsChat", label + ": loaded " + availableModels.length + " models");
   }
 
   /** Map model discovery stderr and trigger auto-start when applicable.
@@ -177,7 +177,7 @@ Scope {
     }
 
     modelLoadError = ProviderLogic.describeConnectionError(providerKey, text, baseUrl);
-    Logger.e("AIChat", label + " model list stderr: " + text);
+    Logger.e("AgentsChat", label + " model list stderr: " + text);
 
     if (hintsConnectionError(text)) {
       maybeAutoStart("model_list_connection_error");
@@ -226,7 +226,7 @@ Scope {
     }
     autoStartAttempted = true;
     isStarting = true;
-    Logger.i("AIChat", "Starting " + label + " (" + reason + ")");
+    Logger.i("AgentsChat", "Starting " + label + " (" + reason + ")");
     ToastService.showNotice(autoStartConfig.notice);
 
     try {
@@ -236,7 +236,7 @@ Scope {
     } catch (e) {
       isStarting = false;
       modelLoadError = "Failed to start " + label + " automatically.";
-      Logger.e("AIChat", "Failed to start " + label + ": " + e);
+      Logger.e("AgentsChat", "Failed to start " + label + ": " + e);
       ToastService.showError(modelLoadError);
     }
   }
@@ -263,7 +263,7 @@ Scope {
     isGenerating = true;
 
     var commandData = ProviderLogic.buildChatCommand(providerKey, baseUrl, model, systemPromptToUse, history, temperature);
-    Logger.i("AIChat", label + ": chat endpoint=" + commandData.url);
+    Logger.i("AgentsChat", label + ": chat endpoint=" + commandData.url);
     chatProcess.buffer = "";
     chatProcess.command = commandData.args;
     chatProcess.running = true;
@@ -313,7 +313,7 @@ Scope {
       return;
     }
     errorMessage = ProviderLogic.describeConnectionError(providerKey, text, baseUrl);
-    Logger.e("AIChat", label + " stderr: " + text);
+    Logger.e("AgentsChat", label + " stderr: " + text);
   }
 
   /** Finalize a chat request, emitting finished or failed.

@@ -1,6 +1,6 @@
-// File: Modules/Panels/Dashboard/Pages/AIChat/AIChatMain.qml
+// File: Modules/Panels/Dashboard/Pages/AgentsChat/AgentsChatMain.qml
 // =============================================================================
-// AI Chat controller. Owns conversation state, the state cache, web search and
+// Agents Chat controller. Owns conversation state, the state cache, web search and
 // provider orchestration. Every *enabled* provider gets a lazily created
 // ProviderSlot (see ProviderSlot.qml); disabled providers are never
 // instantiated, so nothing polls their server.
@@ -46,7 +46,7 @@ import Quickshell
 import Quickshell.Io
 import "ProviderLogic.js" as ProviderLogic
 import qs.Commons
-import qs.Modules.Panels.Dashboard.Pages.AIChat
+import qs.Modules.Panels.Dashboard.Pages.AgentsChat
 import qs.Services.UI
 
 Item {
@@ -63,9 +63,9 @@ Item {
   // === Provider selection ===
   // The stored provider is what the user picked; the effective provider skips
   // disabled entries without rewriting the user's choice on every reload.
-  readonly property string storedProvider: Settings.data.aiChat?.activeProvider || ProviderLogic.DEFAULT_PROVIDER
+  readonly property string storedProvider: Settings.data.agentsChat?.activeProvider || ProviderLogic.DEFAULT_PROVIDER
   readonly property var enabledProviderKeys: ProviderLogic.PROVIDER_ORDER.filter(function (key) {
-    return Settings.data.aiChat?.[key]?.enabled !== false;
+    return Settings.data.agentsChat?.[key]?.enabled !== false;
   })
   readonly property string activeProvider: {
     if (enabledProviderKeys.indexOf(storedProvider) !== -1) {
@@ -84,7 +84,7 @@ Item {
     return slotMap[activeProvider] || null;
   }
 
-  // === Active provider data (read by AIChatView) ===
+  // === Active provider data (read by AgentsChatView) ===
   readonly property var availableModels: activeSlot ? (activeSlot.availableModels || []) : []
   readonly property string model: activeSlot ? activeSlot.model : ""
   readonly property bool isLoadingModels: activeSlot ? activeSlot.isLoadingModels : false
@@ -93,6 +93,7 @@ Item {
   readonly property string providerBadgeColor: ProviderLogic.providerBadgeColor(activeProvider)
 
   // === Cache directory for state ===
+  // Keep the legacy directory name: changing it would orphan existing chats.
   readonly property string cacheDir: typeof Settings !== 'undefined' && Settings.cacheDir ? Settings.cacheDir + "agnoctural-ai-chat/" : ""
   readonly property string stateCachePath: cacheDir + "state.json"
 
@@ -106,15 +107,15 @@ Item {
   property string pendingSearchQuery: ""
 
   // === Internet Search settings ===
-  readonly property bool internetSearchEnabled: Settings.data.aiChat?.internetSearch?.enabled || false
-  readonly property string internetSearchProvider: Settings.data.aiChat?.internetSearch?.provider || "duckduckgo"
-  readonly property int internetSearchMaxResults: Settings.data.aiChat?.internetSearch?.maxResults || 5
-  readonly property string internetSearchSearxngUrl: Settings.data.aiChat?.internetSearch?.searxngUrl || ""
-  readonly property bool internetSearchSearxngJsonMode: Settings.data.aiChat?.internetSearch?.searxngJsonMode !== false
-  readonly property bool internetSearchFollowUpRephrase: Settings.data.aiChat?.internetSearch?.followUpRephrase || false
+  readonly property bool internetSearchEnabled: Settings.data.agentsChat?.internetSearch?.enabled || false
+  readonly property string internetSearchProvider: Settings.data.agentsChat?.internetSearch?.provider || "duckduckgo"
+  readonly property int internetSearchMaxResults: Settings.data.agentsChat?.internetSearch?.maxResults || 5
+  readonly property string internetSearchSearxngUrl: Settings.data.agentsChat?.internetSearch?.searxngUrl || ""
+  readonly property bool internetSearchSearxngJsonMode: Settings.data.agentsChat?.internetSearch?.searxngJsonMode !== false
+  readonly property bool internetSearchFollowUpRephrase: Settings.data.agentsChat?.internetSearch?.followUpRephrase || false
 
   Component.onCompleted: {
-    Logger.i("AIChat", "AI Chat main instance initialized");
+    Logger.i("AgentsChat", "Agents Chat main instance initialized");
     ensureCacheDir();
     var slot = root.activeSlot;
     if (slot) {
@@ -245,16 +246,16 @@ Item {
     if (root.enabledProviderKeys.indexOf(root.storedProvider) !== -1) {
       return;
     }
-    Settings.data.aiChat.activeProvider = root.enabledProviderKeys[0];
+    Settings.data.agentsChat.activeProvider = root.enabledProviderKeys[0];
     Settings.saveImmediate();
-    Logger.i("AIChat", "Active provider fell back to: " + root.enabledProviderKeys[0]);
+    Logger.i("AgentsChat", "Active provider fell back to: " + root.enabledProviderKeys[0]);
   }
 
   // === Provider config readers (also used by slot bindings) ===
 
   /** Settings section for a provider, or null when the key is unknown. */
   function providerSection(key) {
-    return Settings.data.aiChat ? Settings.data.aiChat[key] : null;
+    return Settings.data.agentsChat ? Settings.data.agentsChat[key] : null;
   }
 
   /** Configured base URL with a registry fallback. */
@@ -296,7 +297,7 @@ Item {
     }
     section.model = newModel;
     Settings.saveImmediate();
-    Logger.i("AIChat", "Model changed to: " + newModel);
+    Logger.i("AgentsChat", "Model changed to: " + newModel);
   }
 
   /** Ensure the state cache directory exists. */
@@ -315,9 +316,9 @@ Item {
     onLoaded: loadStateFromCache()
     onLoadFailed: function (error) {
       if (error === 2)
-        Logger.d("AIChat", "No cache file found, starting fresh");
+        Logger.d("AgentsChat", "No cache file found, starting fresh");
       else
-        Logger.e("AIChat", "Failed to load state cache: " + error);
+        Logger.e("AgentsChat", "Failed to load state cache: " + error);
     }
   }
 
@@ -327,12 +328,12 @@ Item {
     var result = ProviderLogic.processLoadedState(content);
 
     if (!result) {
-      Logger.d("AIChat", "Empty cache file, starting fresh");
+      Logger.d("AgentsChat", "Empty cache file, starting fresh");
       return;
     }
 
     if (result.error) {
-      Logger.e("AIChat", "Failed to parse state cache: " + result.error);
+      Logger.e("AgentsChat", "Failed to parse state cache: " + result.error);
       return;
     }
 
@@ -340,7 +341,7 @@ Item {
     root.activeTab = result.activeTab;
     root.chatInputText = result.chatInputText;
     root.chatInputCursorPosition = result.chatInputCursorPosition;
-    Logger.d("AIChat", "Loaded " + root.messages.length + " messages from cache");
+    Logger.d("AgentsChat", "Loaded " + root.messages.length + " messages from cache");
   }
 
   // Debounced save timer
@@ -366,11 +367,11 @@ Item {
 
     try {
       ensureCacheDir();
-      var maxHistory = Settings.data.aiChat?.maxHistoryLength || 100;
+      var maxHistory = Settings.data.agentsChat?.maxHistoryLength || 100;
       var dataStr = ProviderLogic.prepareStateForSave(root.messages, root.activeTab, maxHistory, root.chatInputText, root.chatInputCursorPosition);
       stateCacheFile.setText(dataStr);
     } catch (e) {
-      Logger.e("AIChat", "Failed to save state cache: " + e);
+      Logger.e("AgentsChat", "Failed to save state cache: " + e);
     }
   }
 
@@ -391,7 +392,7 @@ Item {
   function clearMessages() {
     root.messages = [];
     saveState();
-    Logger.i("AIChat", "Chat history cleared");
+    Logger.i("AgentsChat", "Chat history cleared");
   }
 
   // =====================
@@ -400,14 +401,14 @@ Item {
 
   /** Send a user message to the active provider, optionally with web search. */
   function sendMessage(userMessage) {
-    Logger.i("AIChat", "sendMessage called with: " + userMessage);
+    Logger.i("AgentsChat", "sendMessage called with: " + userMessage);
     if (!userMessage || userMessage.trim() === "")
       return;
     if (root.isGenerating)
       return;
 
     if (!root.hasEnabledProvider) {
-      root.errorMessage = "No AI provider enabled. Open settings to enable one.";
+      root.errorMessage = "No Agents Chat provider enabled. Open settings to enable one.";
       ToastService.showError(root.errorMessage);
       return;
     }
@@ -446,7 +447,7 @@ Item {
     var slot = root.activeSlot;
     if (!slot) {
       root.isGenerating = false;
-      root.errorMessage = "No AI provider enabled. Open settings to enable one.";
+      root.errorMessage = "No Agents Chat provider enabled. Open settings to enable one.";
       return;
     }
     root.streamingProvider = slot.providerKey;
@@ -550,7 +551,7 @@ Item {
   function stopGeneration() {
     if (!root.isGenerating)
       return;
-    Logger.i("AIChat", "Stopping generation");
+    Logger.i("AgentsChat", "Stopping generation");
 
     root.isManuallyStopped = true;
     if (rephraseProcess.running)
@@ -606,7 +607,7 @@ Item {
 
   /** Rephrase a follow-up question into a standalone search query. */
   function startRephrase(userMessage) {
-    Logger.i("AIChat", "Rephrasing follow-up question");
+    Logger.i("AgentsChat", "Rephrasing follow-up question");
     root.isRephrasing = true;
     root.errorMessage = "";
 
@@ -614,7 +615,7 @@ Item {
     if (!slot) {
       root.isRephrasing = false;
       root.isGenerating = false;
-      root.errorMessage = "No AI provider enabled. Open settings to enable one.";
+      root.errorMessage = "No Agents Chat provider enabled. Open settings to enable one.";
       return;
     }
 
@@ -627,7 +628,7 @@ Item {
     }
 
     var commandData = ProviderLogic.buildRephraseCommand(slot.providerKey, slot.baseUrl, slot.model, history, userMessage);
-    Logger.i("AIChat", "Rephrase: endpoint=" + commandData.url);
+    Logger.i("AgentsChat", "Rephrase: endpoint=" + commandData.url);
 
     rephraseProcess.command = commandData.args;
     rephraseProcess.running = true;
@@ -646,7 +647,7 @@ Item {
     stderr: StdioCollector {
       onStreamFinished: {
         if (text && text.trim() !== "") {
-          Logger.e("AIChat", "Rephrase stderr: " + text);
+          Logger.e("AgentsChat", "Rephrase stderr: " + text);
         }
       }
     }
@@ -660,10 +661,10 @@ Item {
 
       var query = rephraseProcess.result;
       if (query === "" || exitCode !== 0) {
-        Logger.w("AIChat", "Rephrase failed, falling back to original message");
+        Logger.w("AgentsChat", "Rephrase failed, falling back to original message");
         query = root.messages[root.messages.length - 1].content;
       } else {
-        Logger.i("AIChat", "Rephrased query: " + query);
+        Logger.i("AgentsChat", "Rephrased query: " + query);
       }
       root.startWebSearch(query);
     }
@@ -675,7 +676,7 @@ Item {
 
   /** Run the configured search engine and inject the results. */
   function startWebSearch(query) {
-    Logger.i("AIChat", "Web searching for: " + query);
+    Logger.i("AgentsChat", "Web searching for: " + query);
     root.isSearchingWeb = true;
     root.pendingSearchQuery = query;
     root.errorMessage = "";
@@ -688,7 +689,7 @@ Item {
 
     var commandData = ProviderLogic.buildSearchCommand(root.internetSearchProvider, query, opts);
     if (!commandData || !commandData.args) {
-      Logger.e("AIChat", "Web search: invalid command for provider " + root.internetSearchProvider);
+      Logger.e("AgentsChat", "Web search: invalid command for provider " + root.internetSearchProvider);
       root.isSearchingWeb = false;
       root.isGenerating = false;
       root.errorMessage = "Search provider configuration is invalid. Please check settings.";
@@ -718,7 +719,7 @@ Item {
     stderr: StdioCollector {
       onStreamFinished: {
         if (text && text.trim() !== "") {
-          Logger.e("AIChat", "Web search stderr: " + text);
+          Logger.e("AgentsChat", "Web search stderr: " + text);
         }
       }
     }
@@ -734,14 +735,14 @@ Item {
       var opts = webSearchProcess.searchOpts;
 
       if (exitCode !== 0 || !html || html.trim() === "") {
-        Logger.e("AIChat", "Web search failed for: " + webSearchProcess.searchQuery);
+        Logger.e("AgentsChat", "Web search failed for: " + webSearchProcess.searchQuery);
         root.isGenerating = false;
         root.errorMessage = "Web search failed. The search engine may be blocking the request. Try again or change the search provider in settings.";
         return;
       }
 
       var results = ProviderLogic.parseSearchResults(webSearchProcess.searchProvider, html, opts);
-      Logger.i("AIChat", "Web search returned " + results.length + " results");
+      Logger.i("AgentsChat", "Web search returned " + results.length + " results");
 
       var slot = root.activeSlot;
       var baseSystemPrompt = slot ? root.providerSystemPrompt(slot.providerKey) : ProviderLogic.DEFAULT_SYSTEM_PROMPT;
